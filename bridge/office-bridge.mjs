@@ -26,7 +26,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { SYSTEM, planPrompt, devPrompt, reviewPrompt, recordPrompt, extractJson } from '../lib/prompts.js';
+import { SYSTEM, planPrompt, devPrompt, reviewPrompt, recordPrompt, lessonPrompt, tidyPrompt, chatPrompt, extractJson } from '../lib/prompts.js';
 
 const execFileP = promisify(execFile);
 
@@ -56,9 +56,13 @@ export function config(env = process.env) {
 
 const NO_TOOLS = 'Bash,Edit,Write,Read,Glob,Grep,WebFetch,WebSearch,Task,NotebookEdit,TodoWrite';
 
-/** claude CLI 인자. 역할마다 도구·턴 수를 좁힌다. */
-export function claudeArgs(kind, model) {
-  const base = ['-p', '--output-format', 'json', '--model', model, '--append-system-prompt', SYSTEM[kind]];
+/**
+ * claude CLI 인자. 역할마다 도구·턴 수를 좁힌다.
+ * 역할 지시문 뒤에 업무 매뉴얼(세 층)을 붙인다. 매뉴얼은 자주 안 바뀌므로 앞부분 캐시가 그대로 먹는다.
+ */
+export function claudeArgs(kind, model, manual = '') {
+  const system = manual ? `${SYSTEM[kind]}\n\n${manual}` : SYSTEM[kind];
+  const base = ['-p', '--output-format', 'json', '--model', model, '--append-system-prompt', system];
   if (kind === 'dev') {
     return [...base, '--max-turns', '25', '--permission-mode', 'acceptEdits',
       '--allowedTools', 'Read,Edit,Write,Glob,Grep', '--disallowedTools', 'Bash,WebFetch,WebSearch,Task,NotebookEdit'];
@@ -82,9 +86,9 @@ export function parseClaudeOutput(stdout) {
   };
 }
 
-function runClaude(cfg, { kind, model, prompt, cwd }) {
+function runClaude(cfg, { kind, model, prompt, cwd, manual }) {
   return new Promise((resolve, reject) => {
-    const child = spawn(cfg.claude, claudeArgs(kind, model), { cwd, stdio: ['pipe', 'pipe', 'pipe'] });
+    const child = spawn(cfg.claude, claudeArgs(kind, model, manual), { cwd, stdio: ['pipe', 'pipe', 'pipe'] });
     let out = '';
     let err = '';
     const timer = setTimeout(() => child.kill('SIGTERM'), 20 * 60 * 1000);
@@ -155,14 +159,14 @@ export async function runJob(cfg, job, deps = { runClaude, git, repoMap, worktre
 
   if (job.kind === 'plan') {
     const map = await deps.repoMap(repoPath);
-    const r = await deps.runClaude(cfg, { kind: 'plan', model: job.model, prompt: planPrompt({ goal: p.goal, repoMap: map }), cwd: repoPath });
+    const r = await deps.runClaude(cfg, { kind: 'plan', model: job.model, prompt: planPrompt({ goal: p.goal, repoMap: map }), cwd: repoPath, manual: p.manual });
     if (r.isError) return { ok: false, error: r.text || r.subtype, usage: r.usage };
     return { ok: true, result: extractJson(r.text), usage: r.usage };
   }
   if (job.kind === 'dev') {
     const dir = await deps.worktree(repoPath, p.repo, p.goal_id);
     const before = await deps.git(dir, 'rev-parse', 'HEAD');
-    const r = await deps.runClaude(cfg, { kind: 'dev', model: job.model, prompt: devPrompt(p), cwd: dir });
+    const r = await deps.runClaude(cfg, { kind: 'dev', model: job.model, prompt: devPrompt(p), cwd: dir, manual: p.manual });
     await deps.git(dir, 'add', '-A');
     const changed = await deps.git(dir, 'status', '--porcelain');
     if (changed) await deps.git(dir, 'commit', '-m', `office: 카드 ${p.card.seq} ${p.card.title}`);
@@ -186,17 +190,24 @@ export async function runJob(cfg, job, deps = { runClaude, git, repoMap, worktre
     if (p.sha_before && p.sha_after && p.sha_before !== p.sha_after) {
       diff = (await deps.git(dir, 'diff', '--stat', '--patch', p.sha_before, p.sha_after)).split('\n').slice(0, 600).join('\n');
     }
-    const r = await deps.runClaude(cfg, { kind: 'review', model: job.model, prompt: reviewPrompt({ card: p.card, diff, test: p.test }), cwd: dir });
+    const r = await deps.runClaude(cfg, { kind: 'review', model: job.model, prompt: reviewPrompt({ card: p.card, diff, test: p.test }), cwd: dir, manual: p.manual });
     if (r.isError) return { ok: false, error: r.text || r.subtype, usage: r.usage };
     const v = extractJson(r.text);
     return { ok: true, result: { pass: v.pass === true, reason: String(v.reason || '') }, usage: r.usage };
   }
   if (job.kind === 'record') {
-    const r = await deps.runClaude(cfg, { kind: 'record', model: job.model, prompt: recordPrompt(p), cwd: os.homedir() });
+    const r = await deps.runClaude(cfg, { kind: 'record', model: job.model, prompt: recordPrompt(p), cwd: os.homedir(), manual: p.manual });
     if (r.isError) return { ok: false, error: r.text || r.subtype, usage: r.usage };
-    let summary = r.text;
-    try { summary = extractJson(r.text).summary || r.text; } catch { /* 글 그대로 */ }
-    return { ok: true, result: { summary }, usage: r.usage };
+    let rep = { summary: r.text };
+    try { rep = extractJson(r.text); } catch { /* 글 그대로 */ }
+    return { ok: true, result: rep, usage: r.usage };
+  }
+  if (job.kind === 'lesson' || job.kind === 'tidy' || job.kind === 'chat') {
+    // 비서 일: 저장소를 보지 않고 도구도 없이 짧게 (Haiku)
+    const prompt = { lesson: lessonPrompt, tidy: tidyPrompt, chat: chatPrompt }[job.kind](p);
+    const r = await deps.runClaude(cfg, { kind: job.kind, model: job.model, prompt, cwd: os.homedir(), manual: p.manual });
+    if (r.isError) return { ok: false, error: r.text || r.subtype, usage: r.usage };
+    return { ok: true, result: extractJson(r.text), usage: r.usage };
   }
   throw new Error(`모르는 일 종류: ${job.kind}`);
 }
