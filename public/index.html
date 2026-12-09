@@ -1,0 +1,86 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex, nofollow">
+  <title>클로드 오피스</title>
+  <link rel="stylesheet" href="/styles.css">
+</head>
+<body>
+  <section id="lock" class="lock hidden" aria-labelledby="lock-title">
+    <div class="lock-box">
+      <h1 id="lock-title">🏢 클로드 오피스</h1>
+      <form id="setup-form" class="hidden">
+        <p>처음 한 번, 워커에 넣어 둔 <b>설정 키(SETUP_KEY)</b>와 새 PIN을 입력하세요.</p>
+        <label>설정 키 <input id="setup-key" type="password" autocomplete="off" required></label>
+        <label>새 PIN (숫자 6~12자리) <input id="setup-pin" type="password" inputmode="numeric" pattern="\d{6,12}" required></label>
+        <label>PIN 다시 <input id="setup-pin2" type="password" inputmode="numeric" pattern="\d{6,12}" required></label>
+        <button type="submit">PIN 정하고 들어가기</button>
+      </form>
+      <form id="login-form" class="hidden">
+        <label>PIN <input id="login-pin" type="password" inputmode="numeric" autocomplete="current-password" required></label>
+        <button type="submit">들어가기</button>
+      </form>
+      <p id="lock-msg" class="msg" role="alert"></p>
+    </div>
+  </section>
+
+  <main id="app" class="hidden">
+    <header class="top">
+      <h1>🏢 클로드 오피스</h1>
+      <div id="bridge" class="pill" aria-live="polite">맥 브릿지 확인 중…</div>
+      <div id="totals" class="totals"></div>
+      <button id="logout" class="ghost" aria-label="잠그기">🔒 잠그기</button>
+    </header>
+
+    <div class="layout">
+      <aside class="side">
+        <form id="goal-form" class="card-box">
+          <h2>새 목표</h2>
+          <label>무엇을 할까요? <textarea id="goal-title" rows="3" required maxlength="500" placeholder="예: 구름 앱 설정 화면의 가로 넘침 고치기"></textarea></label>
+          <label>저장소 (맥 브릿지에 등록한 이름) <input id="goal-repo" list="repo-list" required pattern="[A-Za-z0-9._\-]{1,64}"></label>
+          <datalist id="repo-list"></datalist>
+          <label>카드 하나 토큰 예산 <input id="goal-budget" type="number" min="10000" step="10000" value="200000"></label>
+          <button type="submit">기획 팀장에게 맡기기</button>
+          <p id="goal-msg" class="msg" role="alert"></p>
+        </form>
+        <div class="card-box">
+          <h2>목표 목록</h2>
+          <ul id="goals" class="goals"></ul>
+        </div>
+      </aside>
+
+      <section class="main">
+        <div class="card-box office-box">
+          <canvas id="office" width="960" height="300" aria-label="사무실: 직원들이 지금 하는 일"></canvas>
+          <ul id="staff" class="staff" aria-label="직원 상태"></ul>
+        </div>
+
+        <div id="goal-head" class="card-box goal-head"></div>
+
+        <div class="card-box">
+          <h2>작업 카드</h2>
+          <div id="board" class="board"></div>
+        </div>
+
+        <div class="split">
+          <div class="card-box">
+            <h2>인계 메모</h2>
+            <ol id="notes" class="notes"></ol>
+          </div>
+          <div class="card-box">
+            <h2>토큰 장부</h2>
+            <table class="ledger">
+              <thead><tr><th>카드</th><th>일</th><th>모델</th><th>입력</th><th>출력</th><th>캐시 저장</th><th>캐시 재사용</th></tr></thead>
+              <tbody id="ledger"></tbody>
+            </table>
+            <p class="hint">입력+출력+캐시 저장이 예산에 잡히고, 캐시 재사용은 따로 보여 줍니다. 숫자는 Claude Code가 돌려준 실제 값입니다.</p>
+          </div>
+        </div>
+      </section>
+    </div>
+  </main>
+  <script type="module" src="/app.js"></script>
+</body>
+</html>

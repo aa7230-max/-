@@ -1,0 +1,166 @@
+/**
+ * 클로드 오피스 — Cloudflare Workers 진입점
+ *  - /api/auth/*    잠금 (첫 배포부터 잠김)
+ *  - /api/bridge/*  맥 브릿지 전용 (BRIDGE_TOKEN)
+ *  - /api/*         화면용 (로그인 쿠키 필요)
+ *  - 그 밖         정적 화면 + 보안 헤더
+ */
+import { D1Store } from './store-d1.js';
+import * as auth from '../lib/auth.js';
+import { createGoal, approveGoal, stopGoal, resumeGoal, handleResult, OfficeError } from '../lib/orchestrator.js';
+import { ROLES } from '../lib/roles.js';
+
+const SECURITY_HEADERS = {
+  'Content-Security-Policy': "default-src 'self'; img-src 'self' data:; style-src 'self'; script-src 'self'; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'",
+  'X-Robots-Tag': 'noindex, nofollow',
+  'X-Content-Type-Options': 'nosniff',
+  'Referrer-Policy': 'no-referrer',
+  'X-Frame-Options': 'DENY',
+};
+
+function withHeaders(res, extra = {}) {
+  const out = new Response(res.body, res);
+  for (const [k, v] of Object.entries({ ...SECURITY_HEADERS, ...extra })) out.headers.set(k, v);
+  return out;
+}
+
+const json = (data, status = 200, headers = {}) =>
+  withHeaders(new Response(JSON.stringify(data), { status, headers: { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store', ...headers } }));
+
+async function body(req) {
+  try { return await req.json(); } catch { return {}; }
+}
+
+function storeOf(env) { return env.__store || new D1Store(env.DB); }
+
+async function isAuthed(store, req) {
+  const secret = await store.getSetting('session_secret');
+  return auth.checkSession(secret, auth.readCookie(req, auth.COOKIE));
+}
+
+async function handleAuth(store, req, env, path) {
+  const pinHash = await store.getSetting('pin_hash');
+  if (path === '/api/auth/status') {
+    return json({ setup: !!pinHash, authed: !!pinHash && await isAuthed(store, req), setupKeyConfigured: !!env.SETUP_KEY });
+  }
+  if (req.method !== 'POST') return json({ error: 'POST 만 됩니다' }, 405);
+  const ip = req.headers.get('cf-connecting-ip') || 'local';
+  const failKey = `fail:${ip}`;
+  const fails = JSON.parse((await store.getSetting(failKey)) || '{"n":0,"until":0}');
+  if (fails.until > Date.now()) return json({ error: '잠시 뒤에 다시 시도하세요 (15분 잠금)' }, 429);
+  const noteFail = async () => {
+    const n = fails.n + 1;
+    await store.setSetting(failKey, JSON.stringify(n >= auth.MAX_FAILS ? { n: 0, until: Date.now() + auth.LOCK_MS } : { n, until: 0 }));
+  };
+  const b = await body(req);
+
+  if (path === '/api/auth/setup') {
+    if (pinHash) return json({ error: '이미 PIN 이 정해져 있습니다' }, 409);
+    if (!env.SETUP_KEY || String(env.SETUP_KEY).length < 16) return json({ error: '서버에 SETUP_KEY 가 없습니다. wrangler secret put SETUP_KEY 로 먼저 넣어 주세요' }, 503);
+    if (!auth.safeEqual(b.setupKey || '', env.SETUP_KEY)) { await noteFail(); return json({ error: '설정 키가 맞지 않습니다' }, 401); }
+    if (!auth.PIN_RE.test(String(b.pin || ''))) return json({ error: 'PIN 은 숫자 6~12자리입니다' }, 400);
+    const secret = auth.randomSecret();
+    await store.setSetting('pin_hash', await auth.hashPin(String(b.pin)));
+    await store.setSetting('session_secret', secret);
+    return json({ ok: true }, 200, { 'set-cookie': auth.sessionCookie(await auth.makeSession(secret)) });
+  }
+  if (path === '/api/auth/login') {
+    if (!pinHash) return json({ error: '먼저 PIN 을 정해 주세요' }, 409);
+    if (!(await auth.verifyPin(String(b.pin || ''), pinHash))) { await noteFail(); return json({ error: 'PIN 이 맞지 않습니다' }, 401); }
+    await store.deleteSetting(failKey);
+    const secret = await store.getSetting('session_secret');
+    return json({ ok: true }, 200, { 'set-cookie': auth.sessionCookie(await auth.makeSession(secret)) });
+  }
+  if (path === '/api/auth/logout') {
+    return json({ ok: true }, 200, { 'set-cookie': auth.sessionCookie('', 0) });
+  }
+  return json({ error: '없는 주소' }, 404);
+}
+
+function bridgeAuthorized(req, env) {
+  const token = env.BRIDGE_TOKEN;
+  if (!token || String(token).length < 24) return false;
+  const h = req.headers.get('authorization') || '';
+  return auth.safeEqual(h, `Bearer ${token}`);
+}
+
+async function handleBridge(store, req, env, path) {
+  if (!bridgeAuthorized(req, env)) return json({ error: '브릿지 토큰이 없거나 틀립니다' }, 401);
+  if (req.method !== 'POST') return json({ error: 'POST 만 됩니다' }, 405);
+  const b = await body(req);
+  if (path === '/api/bridge/claim') {
+    await store.setSetting('bridge', JSON.stringify({
+      name: String(b.name || 'mac').slice(0, 40), at: Date.now(),
+      repos: (Array.isArray(b.repos) ? b.repos : []).map(String).slice(0, 20), allowShell: !!b.allowShell,
+    }));
+    const job = await store.claimJob();
+    if (!job) return json({ job: null });
+    const goal = await store.getGoal(job.goal_id);
+    if (!goal || goal.status === 'stopped') {
+      await store.finishJob(job.id, 'cancelled', null);
+      return json({ job: null });
+    }
+    return json({ job: { id: job.id, kind: job.kind, model: job.model, payload: job.payload } });
+  }
+  if (path === '/api/bridge/result') {
+    const job = await store.getJob(String(b.jobId || ''));
+    await handleResult(store, job, { ok: !!b.ok, result: b.result, usage: b.usage, error: b.error });
+    return json({ ok: true });
+  }
+  return json({ error: '없는 주소' }, 404);
+}
+
+async function handleApi(store, req, url) {
+  const path = url.pathname;
+  if (req.method === 'GET' && path === '/api/state') {
+    const goals = await store.listGoals(20);
+    const id = url.searchParams.get('goal') || (goals[0] && goals[0].id);
+    const goal = id ? await store.getGoal(id) : null;
+    const bridge = JSON.parse((await store.getSetting('bridge')) || 'null');
+    const active = (await store.listActiveJobs()).map((j) => ({ id: j.id, goal_id: j.goal_id, card_id: j.card_id, kind: j.kind, model: j.model, status: j.status, claimed_at: j.claimed_at }));
+    return json({
+      roles: ROLES, goals, goal, active, bridge,
+      cards: goal ? await store.listCards(goal.id) : [],
+      notes: goal ? await store.listNotes(goal.id, 60) : [],
+      ledger: goal ? await store.ledgerRows(goal.id) : [],
+      totals: { goal: goal ? await store.ledgerTotals(goal.id) : null, all: await store.ledgerTotals(null) },
+    });
+  }
+  if (req.method === 'POST' && path === '/api/goals') {
+    const b = await body(req);
+    return json({ goal: await createGoal(store, { title: b.title, repo: b.repo, cardBudget: b.cardBudget }) });
+  }
+  const m = path.match(/^\/api\/goals\/(g_[0-9a-f]{12})\/(approve|stop|resume)$/);
+  if (req.method === 'POST' && m) {
+    const fn = { approve: approveGoal, stop: stopGoal, resume: resumeGoal }[m[2]];
+    await fn(store, m[1]);
+    return json({ ok: true });
+  }
+  return json({ error: '없는 주소' }, 404);
+}
+
+export default {
+  async fetch(req, env) {
+    const url = new URL(req.url);
+    const path = url.pathname;
+    try {
+      if (!path.startsWith('/api/')) {
+        if (!env.ASSETS) return json({ error: 'not found' }, 404);
+        return withHeaders(await env.ASSETS.fetch(req), { 'cache-control': 'no-cache' });
+      }
+      // 다른 사이트에서 보내는 쓰기 요청 차단 (CORS 헤더는 아예 내보내지 않는다)
+      const origin = req.headers.get('origin');
+      if (req.method !== 'GET' && origin && origin !== url.origin) return json({ error: '다른 출처의 요청은 받지 않습니다' }, 403);
+
+      const store = storeOf(env);
+      if (path.startsWith('/api/auth/')) return await handleAuth(store, req, env, path);
+      if (path.startsWith('/api/bridge/')) return await handleBridge(store, req, env, path);
+      if (!(await store.getSetting('pin_hash')) || !(await isAuthed(store, req))) return json({ error: '잠겨 있습니다' }, 401);
+      return await handleApi(store, req, url);
+    } catch (e) {
+      if (e instanceof OfficeError) return json({ error: e.message }, e.status);
+      console.error(e);
+      return json({ error: '서버 오류' }, 500);
+    }
+  },
+};

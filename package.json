@@ -1,0 +1,19 @@
+{
+  "name": "claude-office",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "토큰 절약형 클로드 오피스 — 웹(Cloudflare Workers) + 맥 브릿지(Claude Code CLI)",
+  "scripts": {
+    "test": "node --test test/*.test.mjs",
+    "dev": "wrangler dev",
+    "db:init": "wrangler d1 execute claude-office --remote --file worker/schema.sql",
+    "deploy": "npm test && wrangler deploy",
+    "bridge": "node bridge/office-bridge.mjs"
+  },
+  "engines": { "node": ">=20" },
+  "devDependencies": {
+    "miniflare": "^5.20261207.1",
+    "wrangler": "^4.172.1"
+  }
+}

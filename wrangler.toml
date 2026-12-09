@@ -1,0 +1,17 @@
+# 클로드 오피스 — Cloudflare Workers (무료 플랜)
+# 비밀 값은 여기 쓰지 않는다:  wrangler secret put SETUP_KEY / wrangler secret put BRIDGE_TOKEN
+name = "claude-office"
+main = "worker/index.js"
+compatibility_date = "2026-11-01"
+
+[assets]
+directory = "./public"
+binding = "ASSETS"
+# 모든 요청이 워커를 먼저 거쳐 보안 헤더를 붙인다
+run_worker_first = true
+
+[[d1_databases]]
+binding = "DB"
+database_name = "claude-office"
+# `wrangler d1 create claude-office` 결과의 id 로 바꾼다
+database_id = "REPLACE_WITH_D1_ID"
