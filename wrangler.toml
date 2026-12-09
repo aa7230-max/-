@@ -13,5 +13,5 @@ run_worker_first = true
 [[d1_databases]]
 binding = "DB"
 database_name = "claude-office"
-# `wrangler d1 create claude-office` 결과의 id 로 바꾼다
-database_id = "REPLACE_WITH_D1_ID"
+# Cloudflare D1 (2026-12-09 생성, 표는 schema.sql 로 이미 만들어 둠)
+database_id = "de39ca59-6f59-495f-8759-c5cc6c788ca1"
