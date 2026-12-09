@@ -51,3 +51,47 @@ test('브릿지: 소통방은 도구 없이 한 번 호출', async () => {
   assert.match(call.prompt, /대표가 방금 말했다/);
   assert.deepEqual(r.result.messages, [{ who: 'dev', text: 'hi' }]);
 });
+
+test('한가하고 맥이 켜져 있으면 20분마다 아이디어 회의 한 판, 밤·꺼짐·일 중엔 안 함', async () => {
+  const { maybeAutoChat, setAutoChat, AUTO_CHAT } = await import('../lib/chat.js');
+  const noon = Date.UTC(2026, 11, 9, 3, 0); // 한국 낮 12시
+  const night = Date.UTC(2026, 11, 9, 17, 0); // 한국 새벽 2시
+  const s = new MemoryStore();
+  assert.equal(await maybeAutoChat(s, { now: night }), false, '밤엔 쉼');
+  assert.equal(await maybeAutoChat(s, { now: noon }), true);
+  const job = await s.claimJob();
+  assert.equal(job.kind, 'chat');
+  assert.equal(job.payload.meeting, true);
+  await handleResult(s, job, { ok: true, result: { messages: [{ who: 'plan', text: '칭찬 스티커 어때요?' }], idea: { by: 'plan', title: '할 일 다 하면 칭찬 스티커 붙이기' } } });
+  assert.deepEqual((await s.listIdeas()).map((m) => m.text), ['할 일 다 하면 칭찬 스티커 붙이기']);
+  assert.equal(await maybeAutoChat(s, { now: noon + 60e3 }), false, '20분 안에는 다시 안 함');
+  await s.enqueueJob({ goal_id: 'g_x', kind: 'plan', payload: {} });
+  assert.equal(await maybeAutoChat(s, { now: noon + AUTO_CHAT.gapMs + 1 }), false, '다른 일이 있으면 안 함');
+  const s2 = new MemoryStore();
+  await setAutoChat(s2, false);
+  assert.equal(await maybeAutoChat(s2, { now: noon }), false, '끄면 안 함');
+});
+
+test('같은 아이디어는 칠판에 두 번 붙지 않고, 모르는 직원 이름은 무시', async () => {
+  const s = new MemoryStore();
+  const { saveChatReplies } = await import('../lib/chat.js');
+  await saveChatReplies(s, { messages: [], idea: { by: 'dev', title: '다크 모드' } });
+  await saveChatReplies(s, { messages: [], idea: { by: 'dev', title: '다크 모드' } });
+  await saveChatReplies(s, { messages: [], idea: { by: 'boss', title: '해킹' } });
+  assert.equal((await s.listIdeas()).length, 1);
+});
+
+test('진행 현황판: 단계·담당·진척률', async () => {
+  const { goalPipeline } = await import('../lib/pipeline.js');
+  const g = { id: 'g1', title: 't', status: 'running' };
+  const cards = [{ seq: 1, title: 'a', status: 'done' }, { seq: 2, title: 'b', status: 'test' }, { seq: 3, title: 'c', status: 'todo' }];
+  const p = goalPipeline(g, cards, [{ goal_id: 'g1', kind: 'test', status: 'claimed', claimed_at: 1 }]);
+  assert.equal(p.stage, 'test');
+  assert.equal(p.owner, '테오');
+  assert.equal(p.card.seq, 2);
+  assert.ok(p.pct > 12 && p.pct < 85);
+  assert.equal(p.job.kind, 'test');
+  assert.equal(goalPipeline({ ...g, status: 'awaiting_approval' }, cards).owner, '대표');
+  assert.equal(goalPipeline({ ...g, status: 'done' }, cards).pct, 100);
+  assert.equal(goalPipeline({ ...g, status: 'paused' }, cards).stuck, true);
+});

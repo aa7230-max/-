@@ -30,6 +30,35 @@ const BY_DESK = Object.fromEntries(STAFF.map((st) => [st.desk, st]));
 const deskOfRole = (role) => (STAFF.find((st) => st.role === role || st.desk === role) || {}).desk;
 const MEETING = { x: 8.2, y: 6.6, w: 4.2, d: 2.2 };
 
+// 소통방에서 말하는 직원 → 회의 테이블 의자 자리 (뒷줄 3 · 앞줄 2)
+const CHATTERS = ['plan', 'dev', 'test', 'review', 'record'];
+const MEET_SPOTS = [[8.63, 5.78], [9.93, 5.78], [11.23, 5.78], [8.63, 8.88], [11.23, 8.88]]
+  .map(([x, y]) => ({ x, y, face: 'x', sit: true, seat: 0.42, at: 'meeting' }));
+// 한가할 때 가는 곳
+const IDLE_SPOTS = [
+  { key: 'coffee', x: 1.1, y: 10.5, face: 'y', at: 'coffee' },
+  { key: 'water', x: 1.0, y: 12.4, face: 'y', at: 'water' },
+  { key: 'board', x: 0.9, y: 3.3, face: 'y', at: 'board' },
+  { key: 'bean', x: 21.6, y: 10.85, face: 'x', sit: true, seat: 0.55, at: 'lounge' },
+  { key: 'lounge1', x: 17.2, y: 9.7, face: 'x', at: 'lounge' },
+  { key: 'lounge2', x: 19.3, y: 9.8, face: 'x', at: 'lounge' },
+  { key: 'books', x: 17.6, y: 0.9, face: 'x', at: 'books' },
+  { key: 'window', x: 11.2, y: 0.5, face: 'x', at: 'window' },
+];
+// 0토큰 혼잣말 (모델 호출 없음)
+const BANTER = {
+  desk: ['음… 다음 카드 뭐였더라', '모니터 각도 좋다 😌', '키보드 소리 좋아', '메모 정리 중~', '오늘 할 일 확인!'],
+  coffee: ['커피 한 잔 ☕', '라떼 vs 아메리카노…', '카페인 충전 중'],
+  water: ['물 마시자 💧', '수분 보충!'],
+  board: ['칠판 아이디어 좋은데?', '이거 목표로 하면 좋겠다', '🤔 이건 어떻게 만들지'],
+  lounge: ['잠깐 쉬어요 🛋️', '빈백 최고…', '다음 회의 언제지?'],
+  books: ['이 책 재밌겠다 📚', '설계 책 좀 볼까'],
+  window: ['날씨 좋네 ☀️', '밖에 구름 예쁘다'],
+};
+const BANTER_OFF = ['맥 브릿지 꺼져서 쉬는 중…', '대표님 맥이 켜지면 일할게요', '🔌 연결 기다리는 중', 'zZ…'];
+// 일 종류별 보통 걸리는 시간(초) — 생각 % 추정에 씀
+const TYPICAL = { plan: 90, dev: 240, test: 60, review: 45, record: 40, chat: 25, lesson: 20, tidy: 30 };
+
 // 직원마다 조금씩 다른 모습 — 몸은 모두 클로드 주황 블록
 const LOOK = {
   plan: { hat: 'cap', hatC: '#2d3f66', pants: '#34466b', eyes: 'bars' },
@@ -87,31 +116,51 @@ export function createOffice(canvas, getState) {
 
   // ── 클로드 직원 ──
   // 의자에 앉은 주황 블록. face: 'x' 면 +y 쪽 면에, 'y' 면 +x 쪽 면에 얼굴이 있다.
-  function claude(list, cx, cy, kind, face, busy, t) {
-    const L = LOOK[kind];
+  // pose: 'busy'(앉아서 일함) · 'sit'(앉아 쉼) · 'stand'(서 있음) · 'walk'(걷는 중). seat 는 앉는 높이.
+  function chair(list, cx, cy, face) {
     const W = 0.72;
     const D = 0.72;
     const seat = 0.46;
-    const lift = busy ? Math.abs(Math.sin(t / 160)) * 0.07 : Math.sin(t / 900 + cx * 3) * 0.02;
-    const bz = seat + 0.08 + lift;
-
-    // 의자: 기둥 · 앉는 판 · 등받이(직원 뒤쪽)
     list.push({ x: cx + W / 2 - 0.06, y: cy + D / 2 - 0.06, z: 0, w: 0.12, d: 0.12, h: seat, c: '#3a3f47', edge: null });
     list.push({ x: cx - 0.06, y: cy - 0.06, z: seat, w: W + 0.12, d: D + 0.12, h: 0.08, c: '#4b5563' });
     if (face === 'x') list.push({ x: cx - 0.06, y: cy - 0.2, z: seat, w: W + 0.12, d: 0.1, h: 0.72, c: '#4b5563' });
     else list.push({ x: cx - 0.2, y: cy - 0.06, z: seat, w: 0.1, d: D + 0.12, h: 0.72, c: '#4b5563' });
+  }
 
-    // 다리(바지 색) — 앞으로 내려온다
-    const legs = face === 'x'
-      ? [[cx + 0.1, cy + D - 0.1], [cx + W - 0.28, cy + D - 0.1]]
-      : [[cx + W - 0.1, cy + 0.1], [cx + W - 0.1, cy + D - 0.28]];
-    for (const [lx, ly] of legs) list.push({ x: lx, y: ly, z: 0, w: 0.18, d: 0.18, h: seat + 0.02, c: L.pants, edge: null });
+  function claude(list, cx, cy, kind, face, pose, t, seat = 0.46) {
+    const L = LOOK[kind];
+    const W = 0.72;
+    const D = 0.72;
+    const busy = pose === 'busy';
+    const sitting = busy || pose === 'sit';
+    const walking = pose === 'walk';
+    const step = walking ? Math.sin(t / 110) : 0;
+    let bz;
+    if (sitting) {
+      const lift = busy ? Math.abs(Math.sin(t / 160)) * 0.07 : Math.sin(t / 900 + cx * 3) * 0.02;
+      bz = seat + 0.08 + lift;
+      // 다리(바지 색) — 의자에서 앞으로 내려온다
+      const legs = face === 'x'
+        ? [[cx + 0.1, cy + D - 0.1], [cx + W - 0.28, cy + D - 0.1]]
+        : [[cx + W - 0.1, cy + 0.1], [cx + W - 0.1, cy + D - 0.28]];
+      for (const [lx, ly] of legs) list.push({ x: lx, y: ly, z: 0, w: 0.18, d: 0.18, h: seat + 0.02, c: L.pants, edge: null });
+    } else {
+      const legH = 0.42;
+      bz = legH + (walking ? Math.abs(step) * 0.04 : 0);
+      const legs = face === 'x'
+        ? [[cx + 0.12, cy + 0.27], [cx + W - 0.3, cy + 0.27]]
+        : [[cx + 0.27, cy + 0.12], [cx + 0.27, cy + D - 0.3]];
+      legs.forEach(([lx, ly], i) => {
+        const up = walking ? Math.max(0, (i ? -step : step)) * 0.1 : 0;
+        list.push({ x: lx, y: ly, z: up, w: 0.18, d: 0.18, h: legH - up + 0.02, c: L.pants, edge: null });
+      });
+    }
 
     // 바지 띠 + 몸통
     list.push({ x: cx, y: cy, z: bz, w: W, d: D, h: 0.14, c: L.pants });
     const tz = bz + 0.14;
     const TH_ = 0.5;
-    const swing = busy ? Math.sin(t / 90) * 0.07 : 0;
+    const swing = busy ? Math.sin(t / 90) * 0.07 : (walking ? step * 0.08 : 0);
     if (face === 'x') {
       list.push({ x: cx - 0.13, y: cy + 0.26, z: tz + 0.12 + swing, w: 0.13, d: 0.2, h: 0.14, c: ORANGE, edge: null });
       list.push({ x: cx + W, y: cy + 0.26, z: tz + 0.12 - swing, w: 0.13, d: 0.2, h: 0.14, c: ORANGE, edge: null });
@@ -317,7 +366,7 @@ export function createOffice(canvas, getState) {
     plant(list, 4.8, 12.8, 1.0, dark);
   }
 
-  function room(dark) {
+  function room(dark, ideas) {
     // 나무 바닥(긴 널빤지)
     const p1 = dark ? '#2b2f36' : '#eadbc0';
     const p2 = dark ? '#282b31' : '#e3d2b4';
@@ -354,12 +403,30 @@ export function createOffice(canvas, getState) {
     ctx.fillText('CLAUDE OFFICE', 0, 5);
     ctx.restore();
     // 화이트보드(왼쪽 벽)
-    poly([[0.001, 2.0, 1.2], [0.001, 5.8, 1.2], [0.001, 5.8, 2.6], [0.001, 2.0, 2.6]], '#fbfbf8', '#9aa0a8', 2);
-    poly([[0.002, 2.4, 2.25], [0.002, 4.2, 2.25], [0.002, 4.2, 2.3], [0.002, 2.4, 2.3]], ORANGE);
-    poly([[0.002, 2.4, 1.95], [0.002, 5.0, 1.95], [0.002, 5.0, 2.0], [0.002, 2.4, 2.0]], '#4a6fa5');
-    poly([[0.002, 2.4, 1.65], [0.002, 3.8, 1.65], [0.002, 3.8, 1.7], [0.002, 2.4, 1.7]], '#5f9e5b');
+    poly([[0.001, 1.4, 1.0], [0.001, 6.4, 1.0], [0.001, 6.4, 2.75], [0.001, 1.4, 2.75]], '#fbfbf8', '#9aa0a8', 2);
+    whiteboard(ideas);
     // 탕비 코너 표시
     poly([[0.001, 10.2, 1.7], [0.001, 12.2, 1.7], [0.001, 12.2, 2.3], [0.001, 10.2, 2.3]], dark ? '#4a4036' : '#c8a27a');
+  }
+
+  // 왼쪽 벽 칠판에 회의에서 나온 아이디어를 적는다 (최근 4개)
+  function whiteboard(list) {
+    const [sx, sy] = iso(0, 6.15, 2.45);
+    ctx.save();
+    ctx.translate(sx, sy);
+    ctx.transform(1, -0.5, 0, 1, 0, 0);
+    ctx.textAlign = 'left';
+    ctx.fillStyle = ORANGE;
+    ctx.font = '700 11px system-ui, sans-serif';
+    ctx.fillText('💡 아이디어 칠판', 0, 0);
+    ctx.font = '600 10px system-ui, sans-serif';
+    const cols = ['#2d3f66', '#3f7d4e', '#8e5a9b', '#c2413b'];
+    if (!list.length) { ctx.fillStyle = '#9aa0a8'; ctx.fillText('회의에서 나오면 여기 붙어요', 0, 15); }
+    list.slice(0, 4).forEach((m, i) => {
+      ctx.fillStyle = cols[i % cols.length];
+      ctx.fillText(`• ${clip(m.text, 11)}`, 0, 15 + i * 12);
+    });
+    ctx.restore();
   }
 
   function label(x, y, text, dark, size = 12) {
@@ -373,23 +440,32 @@ export function createOffice(canvas, getState) {
     ctx.fillText(text, lx, ly);
   }
 
-  function bubble(x, y, z, text, color, dark) {
+  function bubble(x, y, z, text, color, dark, pct = null) {
     const [sx, sy] = iso(x, y, z);
     ctx.font = '600 12px system-ui, sans-serif';
     const w = Math.max(60, ctx.measureText(text).width + 16);
+    const extra = pct === null ? 0 : 8;
     ctx.fillStyle = dark ? '#3a3f47' : '#ffffff';
     ctx.strokeStyle = color;
     ctx.lineWidth = 2;
     ctx.beginPath();
-    ctx.roundRect(sx - w / 2, sy - 30, w, 22, 8);
+    ctx.roundRect(sx - w / 2, sy - 30 - extra, w, 22 + extra, 8);
     ctx.fill();
     ctx.stroke();
+    if (pct !== null) {
+      // 생각 진행 막대 (추정)
+      ctx.fillStyle = dark ? '#555c66' : '#efe7df';
+      ctx.fillRect(sx - w / 2 + 8, sy - 14, w - 16, 4);
+      ctx.fillStyle = color;
+      ctx.fillRect(sx - w / 2 + 8, sy - 14, (w - 16) * pct / 100, 4);
+      ctx.fillStyle = dark ? '#3a3f47' : '#ffffff';
+    }
     ctx.beginPath();
     ctx.moveTo(sx - 5, sy - 8); ctx.lineTo(sx, sy - 2); ctx.lineTo(sx + 5, sy - 8);
     ctx.fill();
     ctx.fillStyle = dark ? '#e8e6e1' : '#1f2328';
     ctx.textAlign = 'center';
-    ctx.fillText(text, sx, sy - 15);
+    ctx.fillText(text, sx, sy - 15 - extra);
   }
 
   const clip = (s, n) => (s.length > n ? `${s.slice(0, n - 1)}…` : s);
@@ -398,8 +474,30 @@ export function createOffice(canvas, getState) {
     return d.o === 'x' ? [d.x + 0.85, d.y + 1.55] : [d.x + 1.55, d.y + 0.85];
   }
 
+  // ── 직원 움직임 ──
+  const agents = {};
+  const lastTalk = {}; // 책상 종류 → 마지막으로 말한 때 (회의 테이블로 모이는 기준)
+  let lastT = performance.now();
+  let nextBanter = performance.now() + 3000;
+  function agentOf(d) {
+    if (!agents[d.kind]) { const [x, y] = seatOf(d); agents[d.kind] = { x, y, face: d.o }; }
+    return agents[d.kind];
+  }
+  function pickIdle(kind) {
+    const taken = new Set(Object.entries(agents).filter(([k]) => k !== kind).map(([, a]) => a.idle && a.idle.key));
+    const free = IDLE_SPOTS.filter((sp) => !taken.has(sp.key));
+    return free[Math.floor(Math.random() * free.length)] || IDLE_SPOTS[0];
+  }
+  // 생각 % — 일을 잡은 뒤 지난 시간 ÷ 그 일의 보통 걸리는 시간 (추정, 최대 95%)
+  function thinkPct(job) {
+    if (!job || !job.claimed_at) return 0;
+    const typical = TYPICAL[job.kind] || 60;
+    return Math.min(95, Math.max(1, Math.round(((Date.now() - Number(job.claimed_at)) / 1000 / typical) * 100)));
+  }
+
   function frame(t) {
     const state = getState() || {};
+    const now0 = performance.now();
     const dark = matchMedia('(prefers-color-scheme: dark)').matches;
     if (reduce) t = 0; // 움직임 줄이기 설정이면 멈춘 그림
     ctx.setTransform(S, 0, 0, S, 0, 0);
@@ -408,7 +506,7 @@ export function createOffice(canvas, getState) {
     oy = ROOM.h * ZH + 14;
     ceoPile = state.ceoWaiting ? 3 : 0;
 
-    room(dark);
+    room(dark, state.ideas || []);
 
     const active = state.active || [];
     const work = active.filter((j) => j.kind !== 'chat');
@@ -424,13 +522,44 @@ export function createOffice(canvas, getState) {
 
     const boxes = [];
     const people = [];
+    const dt = Math.min(0.1, (now0 - lastT) / 1000);
+    lastT = now0;
+    const chatJob = active.find((j) => j.kind === 'chat');
+    const meeting = !!chatJob || Object.values(lastTalk).some((at) => now0 - at < 20000);
     for (const d of DESKS) {
       const job = work.find((j) => deskOfJob(j) === d.kind);
       const busy = !!(job && job.status === 'claimed');
       desk(boxes, d, busy, t, dark);
-      const [cx, cy] = seatOf(d);
-      const h = claude(boxes, cx, cy, d.kind, d.o, busy, t);
-      people.push({ d, job, busy, ...h });
+      const [sx, sy] = seatOf(d);
+      chair(boxes, sx, sy, d.o);
+      const a = agentOf(d);
+      // 어디로 갈까: 일이 있으면 내 책상, 회의 중이면 회의 테이블, 아니면 가끔 돌아다님
+      let spot;
+      if (job) spot = { x: sx, y: sy, face: d.o, sit: true, at: 'desk' };
+      else if (meeting && CHATTERS.includes(d.kind)) spot = MEET_SPOTS[CHATTERS.indexOf(d.kind)];
+      else {
+        if (!a.idle || a.idleUntil < now0 || a.idle.at === 'meeting') {
+          const r = Math.random();
+          a.idle = r < 0.45 || reduce ? { x: sx, y: sy, face: d.o, sit: true, at: 'desk' } : pickIdle(d.kind);
+          a.idleUntil = now0 + 15000 + Math.random() * 25000;
+        }
+        spot = a.idle;
+      }
+      a.spot = spot;
+      const dx = spot.x - a.x;
+      const dy = spot.y - a.y;
+      const dist = Math.hypot(dx, dy);
+      const stepLen = reduce ? dist : 1.9 * dt;
+      let moving = false;
+      if (dist > 0.02) {
+        // 먼저 x 로, 그다음 y 로 (복도를 따라 걷는 느낌)
+        moving = true;
+        if (Math.abs(dx) > 0.02) { a.x += Math.sign(dx) * Math.min(Math.abs(dx), stepLen); a.face = 'y'; }
+        else { a.y += Math.sign(dy) * Math.min(Math.abs(dy), stepLen); a.face = 'x'; }
+      } else { a.x = spot.x; a.y = spot.y; a.face = spot.face; }
+      const pose = moving ? 'walk' : (spot.sit ? (busy ? 'busy' : 'sit') : 'stand');
+      const h = claude(boxes, a.x, a.y, d.kind, a.face, pose, t, spot.seat || 0.46);
+      people.push({ d, job, busy, moving, at: spot.at, ...h });
     }
     furniture(boxes, dark);
     const now = performance.now();
@@ -452,42 +581,52 @@ export function createOffice(canvas, getState) {
     label(CEO.x + CEO.w / 2 + 0.6, CEO.y + CEO.d + 0.6, '👑 대표석', dark);
     label(19.0, 14.3, '🛋️ 휴게실', dark);
 
-    // 최근 소통방 말(9초 안) — 말한 직원 머리 위에
-    const said = {};
-    for (const m of state.chat || []) {
-      if (Date.now() - Number(m.created_at) < 9000) said[deskOfRole(m.author) || m.author] = m.text;
-    }
-    const chatJob = active.find((j) => j.kind === 'chat');
     const dots = '.'.repeat(1 + (Math.floor(now / 400) % 3));
+
+    // 0토큰 잡담: 한가한 직원이 가끔 혼잣말 (모델 호출 없음)
+    if (!reduce && now > nextBanter) {
+      nextBanter = now + 6000 + Math.random() * 7000;
+      const idle = people.filter((p) => !p.job && !p.moving && !(talk[p.d.kind] && talk[p.d.kind].until > now));
+      if (idle.length) {
+        const p = idle[Math.floor(Math.random() * idle.length)];
+        const pool = state.bridgeOn === false ? BANTER_OFF : (BANTER[p.at] || BANTER.desk);
+        talk[p.d.kind] = { text: pool[Math.floor(Math.random() * pool.length)], until: now + 4500, small: true };
+      }
+    }
 
     for (const { d, job, busy, head, foot } of people) {
       const st = BY_DESK[d.kind];
-      label(foot[0] + 0.55, foot[1] + 0.55, st ? st.label : d.kind, dark);
+      label(foot[0] + 0.55, foot[1] + 0.55, st ? st.label : d.kind, dark, 11);
       const tk = talk[d.kind];
-      if (tk && tk.until > now) bubble(...head, clip(tk.text, 20), '#e26d9a', dark);
+      if (tk && tk.until > now) bubble(...head, clip(tk.text, 22), tk.small ? '#b9a99a' : '#2f9e8e', dark);
       else if (busy) {
         const title = state.cardTitle ? state.cardTitle(job) : '';
-        bubble(...head, `${title || '일하는 중'}${dots}`, ORANGE, dark);
+        const pct = thinkPct(job);
+        bubble(...head, `${title || '일하는 중'} · 생각 ${pct}%`, ORANGE, dark, pct);
       } else if (state.askRole && deskOfRole(state.askRole) === d.kind) {
         bubble(...head, '🙋 모델 올려도 될까요?', '#d99a26', dark);
-      } else if (said[d.kind]) {
-        bubble(...head, `💬 ${clip(said[d.kind], 16)}`, '#2f9e8e', dark);
       } else if (job) {
         bubble(...head, '차례 기다림', '#b9a99a', dark);
       }
     }
     if (chatJob && chatJob.status === 'claimed') {
-      bubble(MEETING.x + MEETING.w / 2, MEETING.y + MEETING.d / 2, 1.6, `직원들 생각하는 중${dots}`, '#2f9e8e', dark);
+      const pct = thinkPct(chatJob);
+      bubble(MEETING.x + MEETING.w / 2, MEETING.y + MEETING.d / 2, 1.6, `💬 회의 중 · 생각 ${pct}%`, '#2f9e8e', dark, pct);
+    } else if (chatJob) {
+      bubble(MEETING.x + MEETING.w / 2, MEETING.y + MEETING.d / 2, 1.6, `회의 모이는 중${dots}`, '#2f9e8e', dark);
     }
     if (state.ceoWaiting) bubble(CEO.x + 0.6, CEO.y + 0.5, 1.6, '📄 대표님 확인 기다려요', '#e9b92f', dark);
+    if (state.bridgeOn === false) bubble(MEETING.x + MEETING.w / 2, MEETING.y - 2.2, 2.2, '🔌 맥 브릿지가 꺼져 있어요 — 직원들이 대답할 수 없어요', '#c2413b', dark);
     requestAnimationFrame(frame);
   }
   requestAnimationFrame(frame);
 
   return {
-    say(role, text, ms = 6000) {
+    say(role, text, ms = 6000, meet = false) {
       const k = deskOfRole(role);
-      if (k) talk[k] = { text, until: performance.now() + ms };
+      if (!k) return;
+      talk[k] = { text, until: performance.now() + ms };
+      if (meet) lastTalk[k] = performance.now();
     },
     deliver(role, text) {
       const d = DESKS.find((x) => x.kind === deskOfRole(role));
@@ -504,10 +643,10 @@ export class OfficeScene {
     this.view = { active: [] };
     this.ctl = createOffice(canvas, () => this.view);
   }
-  update({ jobs = [], cardTitle = null, ceoWaiting = false, askRole = null, chat = [] }) {
-    this.view = { active: jobs, cardTitle, ceoWaiting, askRole, chat };
+  update({ jobs = [], cardTitle = null, ceoWaiting = false, askRole = null, ideas = [], bridgeOn = null }) {
+    this.view = { active: jobs, cardTitle, ceoWaiting, askRole, ideas, bridgeOn };
   }
-  say(role, text, ms) { this.ctl.say(role, text, ms); }
+  say(role, text, ms, meet) { this.ctl.say(role, text, ms, meet); }
   deliver(role, text) { this.ctl.deliver(role, text); }
   char(role) { return STAFF.find((st) => st.role === role) || { kinds: [] }; }
 }

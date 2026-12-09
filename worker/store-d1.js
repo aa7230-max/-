@@ -91,6 +91,9 @@ export class D1Store {
   async listChat(limit = 50) {
     return (await this.q('SELECT * FROM chat ORDER BY created_at DESC, rowid DESC LIMIT ?', limit).all()).results.reverse();
   }
+  async listIdeas(limit = 12) {
+    return (await this.q("SELECT * FROM chat WHERE author LIKE 'idea:%' ORDER BY created_at DESC, rowid DESC LIMIT ?", limit).all()).results;
+  }
   async kindTokensSince(kind, since) {
     const r = await this.q('SELECT COALESCE(SUM(input_tokens+output_tokens+cache_write),0) t FROM ledger WHERE kind=? AND created_at>=?', kind, since).first();
     return r ? r.t : 0;

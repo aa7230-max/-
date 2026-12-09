@@ -14,7 +14,8 @@ import {
 } from '../lib/orchestrator.js';
 import { SAFETY, MANUAL_ROLES, addLine, editLine, removeLine, resetRole, applyTidy, resolveConflict } from '../lib/manual.js';
 import { ROLES } from '../lib/roles.js';
-import { startChatRound, chatState } from '../lib/chat.js';
+import { startChatRound, chatState, maybeAutoChat, setAutoChat } from '../lib/chat.js';
+import { pipelineBoard } from '../lib/pipeline.js';
 
 const SECURITY_HEADERS = {
   'Content-Security-Policy': "default-src 'self'; img-src 'self' data:; style-src 'self'; script-src 'self'; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'",
@@ -99,7 +100,13 @@ async function handleBridge(store, req, env, path) {
       name: String(b.name || 'mac').slice(0, 40), at: Date.now(),
       repos: (Array.isArray(b.repos) ? b.repos : []).map(String).slice(0, 20), allowShell: !!b.allowShell,
     }));
-    const job = await store.claimJob();
+    let job = await store.claimJob();
+    if (!job) {
+      // 한가하면 아이디어 회의 한 판 (브릿지가 켜져 있을 때만 일어난다)
+      const goals = await store.listGoals(1);
+      const context = goals[0] ? `지금 회사의 최근 목표: ${goals[0].title} (${goals[0].status})` : '';
+      if (await maybeAutoChat(store, { context })) job = await store.claimJob();
+    }
     if (!job) return json({ job: null });
     const goal = job.goal_id === OFFICE ? { status: 'office' } : await store.getGoal(job.goal_id);
     if (!goal || goal.status === 'stopped') {
@@ -138,6 +145,8 @@ async function handleApi(store, req, url) {
       notes: goal ? await store.listNotes(goal.id, 60) : [],
       ledger: goal ? await store.ledgerRows(goal.id) : [],
       chat: await store.listChat(60),
+      ideas: await store.listIdeas(12),
+      pipeline: await pipelineBoard(store, goals, active),
       chatBudget: await chatState(store),
       totals: { goal: goal ? await store.ledgerTotals(goal.id) : null, all: await store.ledgerTotals(null) },
     });
@@ -151,6 +160,10 @@ async function handleApi(store, req, url) {
     const goals = await store.listGoals(1);
     const context = goals[0] ? `지금 회사의 최근 목표: ${goals[0].title} (${goals[0].status})` : '';
     return json(await startChatRound(store, { text: b.text, context }));
+  }
+  if (req.method === 'POST' && path === '/api/chat/auto') {
+    await setAutoChat(store, !!(await body(req)).on);
+    return json({ ok: true });
   }
   if (req.method !== 'POST') return json({ error: '없는 주소' }, 404);
   const m = path.match(/^\/api\/goals\/(g_[0-9a-f]{12})\/(approve|stop|resume|like|redo|reject)$/);

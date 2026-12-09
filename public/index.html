@@ -87,11 +87,25 @@
               <input id="chat-text" maxlength="1000" autocomplete="off" aria-label="직원들에게 한마디" placeholder="한마디, 또는 &quot;앞으로 ~해 줘&quot;">
               <button type="submit">보내기</button>
             </form>
-            <div class="row"><button type="button" id="chat-idle" class="ghost">직원끼리 수다</button></div>
+            <div class="row"><button type="button" id="chat-idle" class="ghost">직원끼리 수다</button>
+              <label class="check"><input type="checkbox" id="chat-auto"> 20분마다 아이디어 회의</label></div>
             <p id="chat-msg" class="msg" role="alert"></p>
-            <p class="hint">말하거나 [직원끼리 수다]를 누를 때만 한 판(Haiku 1번) 이야기해요. "앞으로 ~"는 비서가 매뉴얼로 정리해요.</p>
+            <p class="hint">한 판 = Haiku 1번에 직원 3~5명이 말해요. 맥이 켜져 있고 한가할 때만 자동 회의(한국 시간 8시~자정, 하루 상한 안). "앞으로 ~"는 비서가 매뉴얼로 정리해요.</p>
+          </div>
+
+          <div class="card-box">
+            <h2>💡 아이디어 보드</h2>
+            <ul id="ideas" class="ideas" aria-label="회의에서 나온 아이디어"></ul>
           </div>
         </aside>
+      </div>
+
+      <div class="card-box">
+        <h2>📊 실시간 진행표 <small class="hint">어디서 어디로 가는지 · 생각 %는 보통 걸리는 시간으로 낸 추정치</small></h2>
+        <div class="table-wrap"><table class="pipeline">
+          <thead><tr><th>요청</th><th>단계</th><th>지금 카드</th><th>누가 무엇을</th><th>진척</th></tr></thead>
+          <tbody id="pipeline"></tbody>
+        </table></div>
       </div>
 
       <div class="card-box goal-bar">

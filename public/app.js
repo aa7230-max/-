@@ -17,6 +17,10 @@ let state = null;
 let selected = localStorage.getItem('goal') || '';
 let prevStatus = {};
 let chatSeen = '';
+const SPEAK = ['plan', 'dev', 'test', 'review', 'record'];
+const revealed = new Set(); // 화면에 이미 보여 준 소통방 말
+const pending = []; // 한 판에 한꺼번에 온 직원 말을 몇 초 간격으로 하나씩 보여 준다
+let chatPrimed = false;
 const scene = new OfficeScene($('office'));
 
 async function api(path, opts = {}) {
@@ -174,6 +178,41 @@ $('chat-form').addEventListener('submit', (e) => {
   sendChat(text);
 });
 $('chat-idle').addEventListener('click', () => sendChat(''));
+$('chat-auto').addEventListener('change', (e) => act('/api/chat/auto', { on: e.target.checked }, $('chat-msg')));
+document.addEventListener('click', (e) => {
+  const b = e.target.closest('button[data-idea-text]');
+  if (!b) return;
+  $('goal-title').value = b.dataset.ideaText.slice(0, 500);
+  $('goal-title').focus();
+  $('goal-title').scrollIntoView({ block: 'center' });
+});
+
+function queueChat(log) {
+  for (const m of log) {
+    if (revealed.has(m.id) || pending.some((p) => p.id === m.id)) continue;
+    if (!chatPrimed || !SPEAK.includes(m.author)) revealed.add(m.id);
+    else pending.push(m);
+  }
+  chatPrimed = true;
+}
+let revealTimer = null;
+let lastReveal = 0;
+function pumpChat() {
+  if (revealTimer || !pending.length) return;
+  const delay = Date.now() - lastReveal > 9000 ? 400 : 3000 + Math.random() * 3500;
+  revealTimer = setTimeout(() => {
+    revealTimer = null;
+    const m = pending.shift();
+    if (m) {
+      revealed.add(m.id);
+      lastReveal = Date.now();
+      scene.say(m.author, m.text, 7000, true);
+      chatSeen = '';
+      if (state) renderChat();
+    }
+    pumpChat();
+  }, delay);
+}
 $('chat').addEventListener('click', (e) => {
   const b = e.target.closest('button[data-idea]');
   if (!b) return;
@@ -185,24 +224,68 @@ $('chat').addEventListener('click', (e) => {
 });
 
 function renderChat() {
-  const log = state.chat || [];
+  queueChat(state.chat || []);
+  pumpChat();
+  const log = (state.chat || []).filter((m) => revealed.has(m.id));
   const b = state.chatBudget;
   $('chat-budget').textContent = b ? `오늘 수다 토큰 ${fmt(b.used)} / ${fmt(b.limit)}` : '';
   const thinking = state.active.some((j) => j.kind === 'chat');
   $('chat-idle').disabled = thinking;
-  const key = `${log.length ? log[log.length - 1].id : ''}:${thinking}`;
+  $('chat-auto').checked = !!(b && b.auto);
+  const typing = pending[0] ? CHAT_WHO[pending[0].author] : '';
+  const off = !bridgeOn();
+  const key = `${log.length ? log[log.length - 1].id : ''}:${thinking}:${typing}:${off}`;
   if (key === chatSeen) return;
   chatSeen = key;
   const list = $('chat');
   const atBottom = list.scrollHeight - list.scrollTop - list.clientHeight < 30;
-  list.innerHTML = log.slice(-40).map((m) => {
+  list.innerHTML = (off ? '<li class="offline">🔌 맥 브릿지가 꺼져 있어요. 맥에서 브릿지를 켜야 직원들이 대답해요.</li>' : '') + (log.slice(-40).map((m) => {
     const me = m.author === 'ceo';
+    if (String(m.author).startsWith('idea:')) {
+      const by = CHAT_WHO[m.author.slice(5)] || '';
+      return `<li class="idea-line">💡 <b>${by}의 아이디어</b> ${esc(m.text)} <button class="mini" data-idea-text="${esc(m.text)}">목표로</button></li>`;
+    }
     const staff = !me && m.author !== 'system' && m.author !== 'secretary';
     return `<li class="${me ? 'me' : ''}"><b>${CHAT_WHO[m.author] || esc(m.author)}</b> ${esc(m.text)}${staff ? ` <button class="mini ghost" data-idea="${esc(m.id)}" aria-label="이 말을 요청 칸으로">💡 목표로</button>` : ''}</li>`;
-  }).join('') + (thinking ? '<li class="hint">직원들이 생각하는 중…</li>' : '')
-    || '<li class="hint">아직 조용해요. 말을 걸거나 [직원끼리 수다]를 눌러 보세요.</li>';
+  }).join('') + (typing ? `<li class="hint">✍️ ${typing} 입력 중…</li>` : (thinking ? '<li class="hint">직원들이 생각하는 중…</li>' : ''))
+    || '<li class="hint">아직 조용해요. 말을 걸거나 [직원끼리 수다]를 눌러 보세요.</li>');
   if (atBottom) list.scrollTop = list.scrollHeight;
 }
+
+function renderIdeas() {
+  const ideas = state.ideas || [];
+  $('ideas').innerHTML = ideas.map((m) => `<li><span>💡 ${esc(m.text)} <small class="hint">${CHAT_WHO[String(m.author).slice(5)] || ''}</small></span>
+    <button class="mini" data-idea-text="${esc(m.text)}">목표로</button></li>`).join('')
+    || '<li class="hint">아직 없어요. 직원 회의에서 구체적인 일감이 나오면 여기와 사무실 칠판에 붙어요.</li>';
+}
+
+// ── 실시간 진행표 ──
+const STAGE_NAMES = ['기획', '승인', '개발', '시험', '검수', '보고서', '대표 확인', '완료'];
+const TYPICAL = { plan: 90, dev: 240, test: 60, review: 45, record: 40, chat: 25, lesson: 20, tidy: 30 };
+function thinkPct(job) {
+  if (!job || job.status !== 'claimed' || !job.claimed_at) return null;
+  return Math.min(95, Math.max(1, Math.round(((Date.now() - job.claimed_at) / 1000 / (TYPICAL[job.kind] || 60)) * 100)));
+}
+function renderPipeline() {
+  const rows = state.pipeline || [];
+  $('pipeline').innerHTML = rows.map((p) => {
+    const steps = STAGE_NAMES.map((n, i) => `<span class="step ${i < p.step ? 'past' : ''} ${i === p.step ? (p.stuck ? 'now stuck' : 'now') : ''}">${n}</span>`).join('<span class="arrow" aria-hidden="true">›</span>');
+    const think = thinkPct(p.job);
+    const doing = p.ended ? `⏹ ${p.ended}` : p.stuck ? '⚠️ 막힘 — 대표석 확인' : p.job ? (p.job.status === 'claimed' ? `${p.owner} 생각 중 ${think}% (추정)` : `${p.owner} 차례 기다림`) : (p.stage === 'approve' || p.stage === 'ceo' ? '👑 대표님 차례' : p.stage === 'done' ? '✅ 끝' : `${p.owner}`);
+    return `<tr data-goal="${esc(p.id)}" class="${state.goal && state.goal.id === p.id ? 'sel' : ''}">
+      <td class="ptitle">${esc(p.title.slice(0, 40))}</td>
+      <td><div class="steps">${steps}</div></td>
+      <td>${p.card ? `카드 ${p.card.seq}/${p.cardsTotal} · ${esc(p.card.title.slice(0, 24))}` : p.cardsTotal ? `카드 ${p.cardsDone}/${p.cardsTotal}` : '—'}</td>
+      <td>${esc(doing)}</td>
+      <td><div class="bar big"><span data-pct="${p.pct}"></span></div><small>${p.pct}%</small></td></tr>`;
+  }).join('') || '<tr><td colspan="5" class="hint">아직 요청이 없어요. 위 [요청 한 줄]에 적으면 여기서 단계별로 움직이는 게 보여요.</td></tr>';
+  $('pipeline').querySelectorAll('.bar span').forEach((s) => { s.style.width = `${s.dataset.pct}%`; });
+}
+$('pipeline').addEventListener('click', (e) => {
+  const tr = e.target.closest('tr[data-goal]');
+  if (!tr) return;
+  selected = tr.dataset.goal; localStorage.setItem('goal', selected); refresh();
+});
 
 // ── 매뉴얼 ──
 $('tidy').addEventListener('click', async () => { if (await act('/api/manual/tidy')) toast('비서가 정리 제안을 만들고 있어요'); });
@@ -267,6 +350,10 @@ function renderCompany() {
 }
 
 // ── 목표·보드·메모·장부 ──
+function bridgeOn() {
+  const b = state && state.bridge;
+  return !!(b && Date.now() - b.at < 60000);
+}
 function renderTop() {
   const b = state.bridge;
   const el = $('bridge');
@@ -325,7 +412,7 @@ function renderStaff() {
   // 그림을 못 보는 경우를 위한 글 목록
   $('staff').innerHTML = STAFF.map((st) => {
     const j = state.active.find((x) => scene.char(st.role).kinds.includes(x.kind));
-    const what = j ? (j.status === 'claimed' ? '일하는 중' : '차례 기다림') : '휴게실';
+    const what = j ? (j.status === 'claimed' ? '일하는 중' : '차례 기다림') : '쉬는 중';
     return `<li class="${j && j.status === 'claimed' ? 'busy' : ''}">${esc(st.name)} · ${what}</li>`;
   }).join('');
 }
@@ -338,7 +425,8 @@ function syncScene() {
     cardTitle: (j) => { const c = j.card_id && state.cards.find((x) => x.id === j.card_id); return c ? `카드 ${c.seq}` : ({ plan: '카드 나누는 중', record: '보고서 쓰는 중', lesson: '매뉴얼 정리', tidy: '매뉴얼 정리', chat: '대답 생각 중' }[j.kind] || ''); },
     ceoWaiting: !!g && ['review', 'awaiting_approval', 'asking'].includes(g.status),
     askRole: ask ? 'developer' : null,
-    chat: state.chat,
+    ideas: state.ideas || [],
+    bridgeOn: bridgeOn(),
   });
   for (const x of state.goals) {
     const before = prevStatus[x.id];
@@ -354,7 +442,7 @@ async function refresh() {
   try {
     state = await api(`/api/state${selected ? `?goal=${encodeURIComponent(selected)}` : ''}`);
   } catch { return; }
-  renderTop(); renderGoalBar(); renderCeo(); renderBoard(); renderNotes(); renderLedger(); renderStaff(); renderChat(); renderManual(); renderCompany();
+  renderTop(); renderGoalBar(); renderCeo(); renderBoard(); renderNotes(); renderLedger(); renderStaff(); renderChat(); renderIdeas(); renderPipeline(); renderManual(); renderCompany();
   syncScene();
   if (!state.interview && !$('interview').open) $('interview').showModal();
 }
