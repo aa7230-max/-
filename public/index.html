@@ -53,8 +53,24 @@
 
       <section class="main">
         <div class="card-box office-box">
-          <canvas id="office" width="1000" height="490" aria-label="사무실: 직원들이 지금 하는 일"></canvas>
+          <canvas id="office" width="1000" height="560" aria-label="사무실: 직원들이 지금 하는 일"></canvas>
           <ul id="staff" class="staff" aria-label="직원 상태"></ul>
+        </div>
+
+        <div class="card-box chat-box">
+          <div class="chat-head">
+            <h2>💬 직원 소통방</h2>
+            <span id="chat-budget" class="hint"></span>
+          </div>
+          <ol id="chat" class="chat" aria-live="polite" aria-label="소통방 대화"></ol>
+          <form id="chat-form" class="chat-form">
+            <label class="sr-only" for="chat-text">직원들에게 한마디</label>
+            <input id="chat-text" maxlength="1000" autocomplete="off" placeholder="직원들에게 한마디 (예: 요즘 구름 앱에서 불편한 거 있어?)">
+            <button type="submit">보내기</button>
+            <button type="button" id="chat-idle" class="ghost">직원끼리 수다</button>
+          </form>
+          <p id="chat-msg" class="msg" role="alert"></p>
+          <p class="hint">직원들은 대표님이 말하거나 [직원끼리 수다]를 누를 때만 한 판(가벼운 모델 1번 호출) 이야기합니다. 좋은 아이디어는 [💡 목표로]를 눌러 일감으로 만드세요.</p>
         </div>
 
         <div id="goal-head" class="card-box goal-head"></div>

@@ -9,6 +9,7 @@ import { D1Store } from './store-d1.js';
 import * as auth from '../lib/auth.js';
 import { createGoal, approveGoal, stopGoal, resumeGoal, handleResult, OfficeError } from '../lib/orchestrator.js';
 import { ROLES } from '../lib/roles.js';
+import { startChatRound, chatState } from '../lib/chat.js';
 
 const SECURITY_HEADERS = {
   'Content-Security-Policy': "default-src 'self'; img-src 'self' data:; style-src 'self'; script-src 'self'; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'",
@@ -95,7 +96,7 @@ async function handleBridge(store, req, env, path) {
     }));
     const job = await store.claimJob();
     if (!job) return json({ job: null });
-    const goal = await store.getGoal(job.goal_id);
+    const goal = job.kind === 'chat' ? { status: 'running' } : await store.getGoal(job.goal_id);
     if (!goal || goal.status === 'stopped') {
       await store.finishJob(job.id, 'cancelled', null);
       return json({ job: null });
@@ -123,12 +124,20 @@ async function handleApi(store, req, url) {
       cards: goal ? await store.listCards(goal.id) : [],
       notes: goal ? await store.listNotes(goal.id, 60) : [],
       ledger: goal ? await store.ledgerRows(goal.id) : [],
+      chat: await store.listChat(60),
+      chatBudget: await chatState(store),
       totals: { goal: goal ? await store.ledgerTotals(goal.id) : null, all: await store.ledgerTotals(null) },
     });
   }
   if (req.method === 'POST' && path === '/api/goals') {
     const b = await body(req);
     return json({ goal: await createGoal(store, { title: b.title, repo: b.repo, cardBudget: b.cardBudget }) });
+  }
+  if (req.method === 'POST' && path === '/api/chat') {
+    const b = await body(req);
+    const goals = await store.listGoals(1);
+    const context = goals[0] ? `지금 회사의 최근 목표: ${goals[0].title} (${goals[0].status})` : '';
+    return json(await startChatRound(store, { text: b.text, context }));
   }
   const m = path.match(/^\/api\/goals\/(g_[0-9a-f]{12})\/(approve|stop|resume)$/);
   if (req.method === 'POST' && m) {

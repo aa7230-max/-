@@ -83,5 +83,17 @@ export class D1Store {
     const r = await this.q('SELECT COALESCE(SUM(input_tokens+output_tokens+cache_write),0) t FROM ledger WHERE card_id=?', cardId).first();
     return r ? r.t : 0;
   }
+  async addChat({ author, text }) {
+    const m = { id: newId('m'), author, text, created_at: Date.now() };
+    await this.q('INSERT INTO chat(id,author,text,created_at) VALUES(?,?,?,?)', m.id, author, text, m.created_at).run();
+    return m;
+  }
+  async listChat(limit = 50) {
+    return (await this.q('SELECT * FROM chat ORDER BY created_at DESC, rowid DESC LIMIT ?', limit).all()).results.reverse();
+  }
+  async kindTokensSince(kind, since) {
+    const r = await this.q('SELECT COALESCE(SUM(input_tokens+output_tokens+cache_write),0) t FROM ledger WHERE kind=? AND created_at>=?', kind, since).first();
+    return r ? r.t : 0;
+  }
   async ledgerRows(goalId) { return (await this.q('SELECT * FROM ledger WHERE goal_id=? ORDER BY created_at', goalId).all()).results; }
 }

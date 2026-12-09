@@ -63,3 +63,15 @@ input, textarea { display: block; width: 100%; margin-top: .25rem; font: inherit
 .ledger th, .ledger td { text-align: right; padding: .3rem .4rem; border-bottom: 1px solid var(--line); }
 .ledger th:nth-child(-n+3), .ledger td:nth-child(-n+3) { text-align: left; }
 .ledger tfoot td { font-weight: 600; }
+
+.sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+.chat-head { display: flex; flex-wrap: wrap; gap: .5rem; align-items: baseline; justify-content: space-between; }
+.chat { list-style: none; padding: 0; margin: 0 0 .6rem; max-height: 320px; overflow-y: auto; display: flex; flex-direction: column; gap: .45rem; }
+.chat li { background: var(--bg); border: 1px solid var(--line); border-radius: 10px; padding: .45rem .6rem; font-size: .86rem; max-width: 92%; }
+.chat li.me { align-self: flex-end; border-color: var(--accent); }
+.chat li.sys { align-self: center; color: var(--muted); font-size: .8rem; }
+.chat .who { font-weight: 600; margin-right: .4rem; }
+.chat .text { white-space: pre-wrap; }
+.chat .idea { font-size: .75rem; padding: .15rem .45rem; margin-left: .4rem; }
+.chat-form { display: flex; flex-wrap: wrap; gap: .5rem; align-items: center; }
+.chat-form input { flex: 1 1 220px; margin: 0; width: auto; }

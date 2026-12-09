@@ -9,7 +9,10 @@ const STATUS = { planning: '기획 중', awaiting_approval: '승인 대기', run
 const COLS = [['todo', '할 일'], ['dev', '개발'], ['test', '시험'], ['review', '검수'], ['done', '완료'], ['blocked', '막힘']];
 const WHO = { ceo: '👑 대표', planner: '🧭 기획 팀장', developer: '🛠️ 개발 직원', reviewer: '🔍 검수 직원', recorder: '✍️ 기록 담당', system: '⚙️ 오피스' };
 
+const CHAT_WHO = { ceo: '👑 승룡님', system: '⚙️ 오피스' };
+
 let state = null;
+let chatSeen = '';
 let selected = localStorage.getItem('goal') || '';
 
 async function api(path, opts = {}) {
@@ -131,6 +134,47 @@ function renderLedger() {
   $('ledger').innerHTML = rows.join('') || '<tr><td colspan="7" class="hint">아직 기록 없음</td></tr>';
 }
 
+// ── 소통방 ──
+function renderChat() {
+  const list = state.chat || [];
+  const key = list.length ? list[list.length - 1].id : '';
+  const b = state.chatBudget;
+  $('chat-budget').textContent = b ? `오늘 수다 토큰 ${fmt(b.used)} / ${fmt(b.limit)}` : '';
+  const thinking = state.active.some((j) => j.kind === 'chat');
+  $('chat-idle').disabled = thinking;
+  if (key === chatSeen && !thinking === !$('chat').dataset.thinking) return;
+  chatSeen = key;
+  $('chat').dataset.thinking = thinking ? '1' : '';
+  const name = (a) => CHAT_WHO[a] || (state.roles[a] ? `${state.roles[a].emoji} ${state.roles[a].name}` : esc(a));
+  $('chat').innerHTML = list.map((m) => `<li class="${m.author === 'ceo' ? 'me' : m.author === 'system' ? 'sys' : ''}">
+    <span class="who">${name(m.author)}</span><span class="text">${esc(m.text)}</span>
+    ${m.author !== 'ceo' && m.author !== 'system' ? `<button type="button" class="ghost idea" data-idea="${esc(m.id)}">💡 목표로</button>` : ''}</li>`).join('')
+    + (thinking ? '<li class="sys"><span class="text">직원들이 생각하는 중…</span></li>' : '')
+    || '<li class="hint">아직 조용합니다. 먼저 말을 걸어 보세요.</li>';
+  $('chat').scrollTop = $('chat').scrollHeight;
+}
+async function sendChat(text) {
+  $('chat-msg').textContent = '';
+  try { await post('/api/chat', text ? { text } : {}); refresh(); } catch (err) { $('chat-msg').textContent = err.message; }
+}
+$('chat-form').addEventListener('submit', (e) => {
+  e.preventDefault();
+  const text = $('chat-text').value.trim();
+  if (!text) return;
+  $('chat-text').value = '';
+  sendChat(text);
+});
+$('chat-idle').addEventListener('click', () => sendChat(''));
+$('chat').addEventListener('click', (e) => {
+  const btn = e.target.closest('button[data-idea]');
+  if (!btn) return;
+  const m = (state.chat || []).find((x) => x.id === btn.dataset.idea);
+  if (!m) return;
+  $('goal-title').value = m.text.slice(0, 500);
+  $('goal-title').focus();
+  $('goal-title').scrollIntoView({ block: 'center' });
+});
+
 // ── 사무실 그림 (입체) ──
 function activeFor(kind) {
   return state && state.active.find((j) => j.kind === kind);
@@ -150,7 +194,7 @@ async function refresh() {
   try {
     state = await api(`/api/state${selected ? `?goal=${encodeURIComponent(selected)}` : ''}`);
   } catch { return; }
-  renderTop(); renderGoals(); renderGoalHead(); renderBoard(); renderNotes(); renderLedger(); renderStaff();
+  renderTop(); renderGoals(); renderGoalHead(); renderBoard(); renderNotes(); renderLedger(); renderStaff(); renderChat();
 }
 
 let timer = null;

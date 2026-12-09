@@ -26,7 +26,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { SYSTEM, planPrompt, devPrompt, reviewPrompt, recordPrompt, extractJson } from '../lib/prompts.js';
+import { SYSTEM, planPrompt, devPrompt, reviewPrompt, recordPrompt, chatPrompt, extractJson } from '../lib/prompts.js';
 
 const execFileP = promisify(execFile);
 
@@ -190,6 +190,11 @@ export async function runJob(cfg, job, deps = { runClaude, git, repoMap, worktre
     if (r.isError) return { ok: false, error: r.text || r.subtype, usage: r.usage };
     const v = extractJson(r.text);
     return { ok: true, result: { pass: v.pass === true, reason: String(v.reason || '') }, usage: r.usage };
+  }
+  if (job.kind === 'chat') {
+    const r = await deps.runClaude(cfg, { kind: 'chat', model: job.model, prompt: chatPrompt(p), cwd: os.homedir() });
+    if (r.isError) return { ok: false, error: r.text || r.subtype, usage: r.usage };
+    return { ok: true, result: extractJson(r.text), usage: r.usage };
   }
   if (job.kind === 'record') {
     const r = await deps.runClaude(cfg, { kind: 'record', model: job.model, prompt: recordPrompt(p), cwd: os.homedir() });
