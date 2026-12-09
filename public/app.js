@@ -1,4 +1,6 @@
 // 클로드 오피스 화면 — 프레임워크 없이, 2.5초마다 상태를 받아 다시 그린다.
+import { createOffice, DESKS } from './office3d.js';
+
 const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const fmt = (n) => Number(n || 0).toLocaleString('ko-KR');
@@ -129,73 +131,9 @@ function renderLedger() {
   $('ledger').innerHTML = rows.join('') || '<tr><td colspan="7" class="hint">아직 기록 없음</td></tr>';
 }
 
-// ── 사무실 그림 ──
-const DESKS = [
-  { kind: 'plan', x: 110 }, { kind: 'dev', x: 290 }, { kind: 'test', x: 470 }, { kind: 'review', x: 650 }, { kind: 'record', x: 830 },
-];
-const COLORS = { plan: '#4d8ef7', dev: '#d97757', test: '#8b5cf6', review: '#14b8a6', record: '#e0a526' };
-
+// ── 사무실 그림 (입체) ──
 function activeFor(kind) {
   return state && state.active.find((j) => j.kind === kind);
-}
-
-function draw(t) {
-  const c = $('office');
-  const ctx = c.getContext('2d');
-  const dark = matchMedia('(prefers-color-scheme: dark)').matches;
-  ctx.clearRect(0, 0, c.width, c.height);
-  ctx.fillStyle = dark ? '#23262c' : '#efe7d6';
-  ctx.fillRect(0, 0, c.width, c.height);
-  ctx.fillStyle = dark ? '#2c3037' : '#e2d6bd';
-  ctx.fillRect(0, 210, c.width, 90);
-  // 서류가 넘어가는 선
-  ctx.strokeStyle = dark ? '#3a3f47' : '#cdbf9f';
-  ctx.setLineDash([6, 8]);
-  ctx.beginPath(); ctx.moveTo(110, 190); ctx.lineTo(830, 190); ctx.stroke();
-  ctx.setLineDash([]);
-
-  for (const d of DESKS) {
-    const role = state ? state.roles[d.kind] : null;
-    const job = activeFor(d.kind);
-    const busy = job && job.status === 'claimed';
-    const waiting = job && job.status === 'queued';
-    const bob = busy ? Math.sin(t / 180 + d.x) * 4 : 0;
-    // 책상
-    ctx.fillStyle = dark ? '#4a4036' : '#b98b5e';
-    ctx.fillRect(d.x - 55, 200, 110, 14);
-    ctx.fillRect(d.x - 48, 214, 8, 40); ctx.fillRect(d.x + 40, 214, 8, 40);
-    // 몸
-    ctx.fillStyle = COLORS[d.kind];
-    ctx.beginPath(); ctx.ellipse(d.x, 165 + bob, 34, 38, 0, 0, Math.PI * 2); ctx.fill();
-    // 눈
-    ctx.fillStyle = '#fff';
-    ctx.beginPath(); ctx.arc(d.x - 12, 155 + bob, 8, 0, Math.PI * 2); ctx.arc(d.x + 12, 155 + bob, 8, 0, Math.PI * 2); ctx.fill();
-    ctx.fillStyle = '#1f2328';
-    const look = busy ? Math.sin(t / 400) * 3 : 0;
-    ctx.beginPath(); ctx.arc(d.x - 12 + look, 157 + bob, 3.5, 0, Math.PI * 2); ctx.arc(d.x + 12 + look, 157 + bob, 3.5, 0, Math.PI * 2); ctx.fill();
-    // 이름
-    ctx.font = '600 15px system-ui, sans-serif';
-    ctx.textAlign = 'center';
-    ctx.fillStyle = dark ? '#e8e6e1' : '#1f2328';
-    ctx.fillText(role ? `${role.emoji} ${role.name}` : d.kind, d.x, 280);
-    // 말풍선
-    let bubble = null;
-    if (busy) {
-      const card = job.card_id && state.cards.find((x) => x.id === job.card_id);
-      const dots = '.'.repeat(1 + (Math.floor(t / 400) % 3));
-      bubble = `${card ? `카드 ${card.seq}` : '일하는 중'}${dots}`;
-    } else if (waiting) bubble = '차례 기다림';
-    if (bubble) {
-      ctx.font = '13px system-ui, sans-serif';
-      const w = Math.max(80, ctx.measureText(bubble).width + 20);
-      ctx.fillStyle = dark ? '#3a3f47' : '#fff';
-      ctx.strokeStyle = COLORS[d.kind];
-      ctx.beginPath(); ctx.roundRect(d.x - w / 2, 70 + bob, w, 30, 10); ctx.fill(); ctx.stroke();
-      ctx.fillStyle = dark ? '#e8e6e1' : '#1f2328';
-      ctx.fillText(bubble, d.x, 90 + bob);
-    }
-  }
-  requestAnimationFrame(draw);
 }
 
 function renderStaff() {
@@ -226,5 +164,5 @@ async function start() {
   timer = setInterval(() => { if (!document.hidden) refresh(); }, 2500);
 }
 
-requestAnimationFrame(draw);
+createOffice($('office'), () => state);
 start();
