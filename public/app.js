@@ -184,6 +184,19 @@ $('chat-form').addEventListener('submit', (e) => {
   sendChat(text);
 });
 $('chat-idle').addEventListener('click', () => sendChat(''));
+$('chat-meet').addEventListener('click', async () => {
+  const topic = $('chat-text').value.trim();
+  $('chat-text').value = '';
+  $('chat-msg').textContent = '';
+  try { await post('/api/chat/meeting', { topic }); scene.say('planner', '회의 테이블로 모여요! 🧠', 5000, true); refresh(); } catch (err) { $('chat-msg').textContent = err.message; }
+});
+$('chat').addEventListener('click', async (e) => {
+  const b = e.target.closest('button[data-pin]');
+  if (!b) return;
+  const m = (state.chat || []).find((x) => x.id === b.dataset.pin);
+  if (!m) return;
+  try { const r = await post('/api/ideas', { text: m.text, by: m.author }); toast(r.dup ? '이미 칠판에 있어요' : '칠판에 붙였어요 📌'); refresh(); } catch (err) { toast(err.message); }
+});
 $('chat-auto').addEventListener('change', (e) => act('/api/chat/auto', { on: e.target.checked }, $('chat-msg')));
 document.addEventListener('click', (e) => {
   const b = e.target.closest('button[data-idea-text]');
@@ -252,7 +265,7 @@ function renderChat() {
       return `<li class="idea-line">💡 <b>${by}의 아이디어</b> ${esc(m.text)} <button class="mini" data-idea-text="${esc(m.text)}">목표로</button></li>`;
     }
     const staff = !me && m.author !== 'system' && m.author !== 'secretary';
-    return `<li class="${me ? 'me' : ''}"><b>${CHAT_WHO[m.author] || esc(m.author)}</b> ${esc(m.text)}${staff ? ` <button class="mini ghost" data-idea="${esc(m.id)}" aria-label="이 말을 요청 칸으로">💡 목표로</button>` : ''}</li>`;
+    return `<li class="${me ? 'me' : ''}"><b>${CHAT_WHO[m.author] || esc(m.author)}</b> ${esc(m.text)}${staff ? ` <button class="mini ghost" data-idea="${esc(m.id)}" aria-label="이 말을 요청 칸으로">💡 목표로</button> <button class="mini ghost" data-pin="${esc(m.id)}" aria-label="이 말을 아이디어 칠판에 붙이기">📌</button>` : ''}</li>`;
   }).join('') + (typing ? `<li class="hint">✍️ ${typing} 입력 중…</li>` : (thinking ? '<li class="hint">직원들이 생각하는 중…</li>' : ''))
     || '<li class="hint">아직 조용해요. 말을 걸거나 [직원끼리 수다]를 눌러 보세요.</li>');
   if (atBottom) list.scrollTop = list.scrollHeight;
@@ -287,6 +300,35 @@ function renderPipeline() {
   }).join('') || '<tr><td colspan="5" class="hint">아직 요청이 없어요. 위 [요청 한 줄]에 적으면 여기서 단계별로 움직이는 게 보여요.</td></tr>';
   $('pipeline').querySelectorAll('.bar span').forEach((s) => { s.style.width = `${s.dataset.pct}%`; });
 }
+// ── 지금 누가 뭐 하나 (1초마다) ──
+const KIND_WORK = { plan: '카드 나누기', dev: '코드 고치기', test: '테스트 돌리기', review: '바뀐 곳 검수', record: '보고서 쓰기', lesson: '매뉴얼 정리', tidy: '매뉴얼 정리' };
+const STAFF_CHAT = { planner: 'plan', developer: 'dev', tester: 'test', reviewer: 'review', recorder: 'record' };
+function ago(ms) { const s = Math.max(0, Math.round(ms / 1000)); return s < 60 ? `${s}초` : `${Math.floor(s / 60)}분 ${s % 60}초`; }
+function renderWho() {
+  if (!state) return;
+  const chatJob = state.active.find((j) => j.kind === 'chat');
+  $('who').innerHTML = STAFF.map((st) => {
+    const j = state.active.find((x) => x.kind !== 'chat' && st.kinds.includes(x.kind));
+    const meet = chatJob && STAFF_CHAT[st.role];
+    let status = '😌 쉬는 중';
+    let work = '—';
+    let pct = null;
+    let since = '';
+    if (j) {
+      const c = j.card_id && state.cards.find((x) => x.id === j.card_id);
+      work = `${KIND_WORK[j.kind] || j.kind}${c ? ` · 카드 ${c.seq} ${c.title.slice(0, 20)}` : ''}`;
+      if (j.status === 'claimed') { status = '⚙️ 일하는 중'; pct = thinkPct(j); since = ago(Date.now() - j.claimed_at); } else status = '⏳ 차례 기다림';
+    } else if (meet) {
+      status = '💬 회의 중'; work = '아이디어 회의';
+      if (chatJob.status === 'claimed') { pct = thinkPct(chatJob); since = ago(Date.now() - chatJob.claimed_at); }
+    }
+    return `<tr class="${pct !== null ? 'sel' : ''}"><td><b>${esc(st.label)}</b></td><td>${status}</td><td>${esc(work)}</td>
+      <td>${pct === null ? '—' : `<div class="bar big"><span data-pct="${pct}"></span></div><small>${pct}%</small>`}</td><td>${since || '—'}</td></tr>`;
+  }).join('');
+  $('who').querySelectorAll('.bar span').forEach((s) => { s.style.width = `${s.dataset.pct}%`; });
+}
+setInterval(() => { if (!document.hidden) { renderWho(); if (state) renderPipeline(); } }, 1000);
+
 $('pipeline').addEventListener('click', (e) => {
   const tr = e.target.closest('tr[data-goal]');
   if (!tr) return;
@@ -469,7 +511,7 @@ async function refresh() {
     return;
   }
   sync.busy = false;
-  renderTop(); renderGoalBar(); renderCeo(); renderBoard(); renderNotes(); renderLedger(); renderStaff(); renderChat(); renderIdeas(); renderPipeline(); renderManual(); renderCompany();
+  renderTop(); renderGoalBar(); renderCeo(); renderBoard(); renderNotes(); renderLedger(); renderStaff(); renderChat(); renderIdeas(); renderPipeline(); renderWho(); renderManual(); renderCompany();
   syncScene();
   renderSync();
   if (!state.interview && !$('interview').open && !sync.update) $('interview').showModal();
@@ -486,6 +528,7 @@ async function checkVersion() {
 
 function setUpdateMode(on) {
   sync.update = on;
+  post('/api/hold', { on }).catch(() => {}); // 서버가 살아 있으면 브릿지에 새 일을 주지 않게
   if (on) localStorage.setItem(SYNC_KEY, '1'); else localStorage.removeItem(SYNC_KEY);
   document.body.classList.toggle('updating', on);
   renderSync();
@@ -515,7 +558,7 @@ function renderSync() {
   $('sync-banner').classList.toggle('hidden', !(sync.update || down));
   $('sync-banner-off').classList.toggle('hidden', !sync.update);
   $('sync-banner-text').textContent = sync.update
-    ? '🛠 업데이트 모드: 버튼을 잠시 잠갔어요. 5초마다 서버를 확인하고, 새 버전이 뜨면 자동으로 새로고침해요.'
+    ? '🛠 업데이트 모드: 버튼을 잠갔고, 브릿지는 하던 일만 마치고 새 일은 받지 않아요. 5초마다 서버를 확인하고 새 버전이 뜨면 자동으로 새로고침해요.'
     : '📡 서버에 닿지 않아요. 10초마다 다시 시도해요. 배포 중이면 [업데이트 모드]를 켜 두세요.';
 }
 
@@ -528,6 +571,8 @@ $('sync').addEventListener('click', () => {
 $('sync-now').addEventListener('click', async () => {
   chatSeen = '';
   sync.fails = 0;
+  const r = await post('/api/sync').catch(() => null);
+  if (r && r.requeued) toast(`브릿지가 안 보여서 멈춘 일 ${r.requeued}건을 다시 줄 세웠어요`);
   await Promise.all([refresh(), checkVersion()]);
   renderSync();
   toast(sync.fails ? '아직 서버에 닿지 않아요' : '최신 상태로 맞췄어요');

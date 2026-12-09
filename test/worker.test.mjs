@@ -117,3 +117,17 @@ test('버전: 잠겨 있어도 버전만은 알려 주고, 화면 버전과 같�
   const app = fs.readFileSync(new URL('../public/app.js', import.meta.url), 'utf8');
   assert.match(app, new RegExp(`APP_VERSION = '${APP_VERSION.replace(/\./g, '\\.')}'`));
 });
+
+test('업데이트 모드면 브릿지가 새 일을 받지 않는다', async () => {
+  const e = env();
+  const setup = await worker.fetch(post('/api/auth/setup', { setupKey: SETUP, pin: '123456' }), e);
+  const cookie = cookieOf(setup);
+  await worker.fetch(post('/api/goals', { title: '목표', repo: 'clover' }, { cookie }), e);
+  assert.equal((await worker.fetch(post('/api/hold', { on: true }, { cookie }), e)).status, 200);
+  const auth = { authorization: `Bearer ${BRIDGE}` };
+  const held = await (await worker.fetch(post('/api/bridge/claim', { name: 'mac' }, auth), e)).json();
+  assert.deepEqual(held, { job: null, hold: true });
+  await worker.fetch(post('/api/hold', { on: false }, { cookie }), e);
+  const { job } = await (await worker.fetch(post('/api/bridge/claim', { name: 'mac' }, auth), e)).json();
+  assert.equal(job.kind, 'plan');
+});

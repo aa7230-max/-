@@ -91,6 +91,10 @@ export class D1Store {
   async listChat(limit = 50) {
     return (await this.q('SELECT * FROM chat ORDER BY created_at DESC, rowid DESC LIMIT ?', limit).all()).results.reverse();
   }
+  async requeueClaimed() {
+    const r = await this.q("UPDATE jobs SET status='queued' WHERE status='claimed'").run();
+    return (r.meta && r.meta.changes) || 0;
+  }
   async listIdeas(limit = 12) {
     return (await this.q("SELECT * FROM chat WHERE author LIKE 'idea:%' ORDER BY created_at DESC, rowid DESC LIMIT ?", limit).all()).results;
   }

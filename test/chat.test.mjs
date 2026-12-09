@@ -95,3 +95,22 @@ test('진행 현황판: 단계·담당·진척률', async () => {
   assert.equal(goalPipeline({ ...g, status: 'done' }, cards).pct, 100);
   assert.equal(goalPipeline({ ...g, status: 'paused' }, cards).stuck, true);
 });
+
+test('주제 회의·📌 붙이기·업데이트 모드(새 일 안 줌)·멈춘 일 다시 줄 세우기', async () => {
+  const { pinIdea, setHold, isHeld, requeueIfBridgeGone } = await import('../lib/chat.js');
+  const { chatPrompt } = await import('../lib/prompts.js');
+  const s = new MemoryStore();
+  await startChatRound(s, { topic: '아이들 숙제 앱' });
+  const job = await s.claimJob();
+  assert.equal(job.payload.topic, '아이들 숙제 앱');
+  assert.match(chatPrompt(job.payload), /주제: 아이들 숙제 앱/);
+  assert.deepEqual(await pinIdea(s, { text: '숙제 끝나면 별 주기', by: 'dev' }), { ok: true });
+  assert.deepEqual(await pinIdea(s, { text: '숙제 끝나면 별 주기', by: 'dev' }), { dup: true });
+  assert.equal((await s.listIdeas())[0].author, 'idea:dev');
+  await setHold(s, true);
+  assert.equal(await isHeld(s), true);
+  await setHold(s, false);
+  assert.equal(await isHeld(s), false);
+  assert.equal(await requeueIfBridgeGone(s), 1, '브릿지가 안 보이면 잡힌 일을 되돌림');
+  assert.equal((await s.claimJob()).id, job.id);
+});

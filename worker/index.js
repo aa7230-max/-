@@ -14,7 +14,7 @@ import {
 } from '../lib/orchestrator.js';
 import { SAFETY, MANUAL_ROLES, addLine, editLine, removeLine, resetRole, applyTidy, resolveConflict } from '../lib/manual.js';
 import { ROLES } from '../lib/roles.js';
-import { startChatRound, chatState, maybeAutoChat, setAutoChat } from '../lib/chat.js';
+import { startChatRound, chatState, maybeAutoChat, setAutoChat, pinIdea, setHold, isHeld, requeueIfBridgeGone } from '../lib/chat.js';
 import { pipelineBoard } from '../lib/pipeline.js';
 import { APP_VERSION } from '../lib/version.js';
 
@@ -101,6 +101,8 @@ async function handleBridge(store, req, env, path) {
       name: String(b.name || 'mac').slice(0, 40), at: Date.now(),
       repos: (Array.isArray(b.repos) ? b.repos : []).map(String).slice(0, 20), allowShell: !!b.allowShell,
     }));
+    // 업데이트 모드면 새 일을 주지 않는다 (하던 일의 결과는 받는다)
+    if (await isHeld(store)) return json({ job: null, hold: true });
     let job = await store.claimJob();
     if (!job) {
       // 한가하면 아이디어 회의 한 판 (브릿지가 켜져 있을 때만 일어난다)
@@ -149,6 +151,7 @@ async function handleApi(store, req, url) {
       ideas: await store.listIdeas(12),
       pipeline: await pipelineBoard(store, goals, active),
       chatBudget: await chatState(store),
+      hold: await isHeld(store),
       totals: { goal: goal ? await store.ledgerTotals(goal.id) : null, all: await store.ledgerTotals(null) },
     });
   }
@@ -161,6 +164,23 @@ async function handleApi(store, req, url) {
     const goals = await store.listGoals(1);
     const context = goals[0] ? `지금 회사의 최근 목표: ${goals[0].title} (${goals[0].status})` : '';
     return json(await startChatRound(store, { text: b.text, context }));
+  }
+  if (req.method === 'POST' && path === '/api/chat/meeting') {
+    const b = await body(req);
+    const goals = await store.listGoals(1);
+    const context = goals[0] ? `지금 회사의 최근 목표: ${goals[0].title} (${goals[0].status})` : '';
+    return json(await startChatRound(store, { topic: String(b.topic || '').trim() || '대표님 앱을 더 좋게 만들 아이디어', context }));
+  }
+  if (req.method === 'POST' && path === '/api/ideas') {
+    const b = await body(req);
+    return json(await pinIdea(store, { text: b.text, by: b.by }));
+  }
+  if (req.method === 'POST' && path === '/api/hold') {
+    await setHold(store, !!(await body(req)).on);
+    return json({ ok: true });
+  }
+  if (req.method === 'POST' && path === '/api/sync') {
+    return json({ requeued: await requeueIfBridgeGone(store) });
   }
   if (req.method === 'POST' && path === '/api/chat/auto') {
     await setAutoChat(store, !!(await body(req)).on);
