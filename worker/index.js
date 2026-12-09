@@ -16,6 +16,7 @@ import { SAFETY, MANUAL_ROLES, addLine, editLine, removeLine, resetRole, applyTi
 import { ROLES } from '../lib/roles.js';
 import { startChatRound, chatState, maybeAutoChat, setAutoChat } from '../lib/chat.js';
 import { pipelineBoard } from '../lib/pipeline.js';
+import { APP_VERSION } from '../lib/version.js';
 
 const SECURITY_HEADERS = {
   'Content-Security-Policy': "default-src 'self'; img-src 'self' data:; style-src 'self'; script-src 'self'; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'",
@@ -209,6 +210,8 @@ export default {
       const origin = req.headers.get('origin');
       if (req.method !== 'GET' && origin && origin !== url.origin) return json({ error: '다른 출처의 요청은 받지 않습니다' }, 403);
 
+      // 화면이 새 버전 배포를 알아채는 데 쓴다 (비밀 없음)
+      if (path === '/api/version') return json({ version: APP_VERSION });
       const store = storeOf(env);
       if (path.startsWith('/api/auth/')) return await handleAuth(store, req, env, path);
       if (path.startsWith('/api/bridge/')) return await handleBridge(store, req, env, path);

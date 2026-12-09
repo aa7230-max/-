@@ -1,6 +1,8 @@
 // 클로드 오피스 화면 — 프레임워크 없이, 2.5초마다 상태를 받아 다시 그린다.
 import { OfficeScene, STAFF } from './office3d.js';
 
+export const APP_VERSION = '0.3.0'; // lib/version.js 와 같아야 함
+
 const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const fmt = (n) => Number(n || 0).toLocaleString('ko-KR');
@@ -24,7 +26,11 @@ let chatPrimed = false;
 const scene = new OfficeScene($('office'));
 
 async function api(path, opts = {}) {
-  const res = await fetch(path, { credentials: 'same-origin', headers: { 'content-type': 'application/json' }, ...opts });
+  const ctl = new AbortController();
+  const cut = setTimeout(() => ctl.abort(), opts.timeout || 10000);
+  const res = await fetch(path, { credentials: 'same-origin', headers: { 'content-type': 'application/json' }, signal: ctl.signal, ...opts })
+    .catch((e) => { throw new Error(e.name === 'AbortError' ? '서버가 너무 느려요' : '서버에 닿지 않아요'); })
+    .finally(() => clearTimeout(cut));
   const data = await res.json().catch(() => ({}));
   if (res.status === 401 && !path.startsWith('/api/auth/')) { showLock(); throw new Error('잠김'); }
   if (!res.ok) throw new Error(data.error || `오류 ${res.status}`);
@@ -438,16 +444,124 @@ function syncScene() {
   }
 }
 
+// ── 동기화·업데이트 모드 ──
+// 평소 2.5초마다 받아 온다. 느리거나 끊기면 10초 간격으로 늦추고(서버 부담 줄이기), 돌아오면 원래대로.
+// 업데이트 모드: 배포하는 동안 버튼을 잠그고 5초마다 서버 버전을 확인, 새 버전이 뜨면 화면을 새로 받는다.
+const sync = { sawDown: false, last: 0, ms: 0, fails: 0, slow: false, update: false, server: null, checked: 0, busy: false };
+const SYNC_KEY = 'updateMode';
+
 async function refresh() {
+  if (sync.busy) return;
+  sync.busy = true;
+  const t0 = performance.now();
   try {
-    state = await api(`/api/state${selected ? `?goal=${encodeURIComponent(selected)}` : ''}`);
-  } catch { return; }
+    state = await api(`/api/state${selected ? `?goal=${encodeURIComponent(selected)}` : ''}`, { timeout: 8000 });
+    sync.ms = Math.round(performance.now() - t0);
+    sync.last = Date.now();
+    sync.fails = 0;
+    sync.slow = sync.ms > 3000;
+  } catch (err) {
+    if (err.message === '잠김') { sync.busy = false; return; }
+    sync.fails += 1;
+    sync.slow = true;
+    sync.busy = false;
+    renderSync();
+    return;
+  }
+  sync.busy = false;
   renderTop(); renderGoalBar(); renderCeo(); renderBoard(); renderNotes(); renderLedger(); renderStaff(); renderChat(); renderIdeas(); renderPipeline(); renderManual(); renderCompany();
   syncScene();
-  if (!state.interview && !$('interview').open) $('interview').showModal();
+  renderSync();
+  if (!state.interview && !$('interview').open && !sync.update) $('interview').showModal();
 }
 
+async function checkVersion() {
+  try {
+    const { version } = await api('/api/version', { timeout: 5000 });
+    sync.server = version;
+    sync.checked = Date.now();
+    return version;
+  } catch { return null; }
+}
+
+function setUpdateMode(on) {
+  sync.update = on;
+  if (on) localStorage.setItem(SYNC_KEY, '1'); else localStorage.removeItem(SYNC_KEY);
+  document.body.classList.toggle('updating', on);
+  renderSync();
+  schedule(0);
+}
+
+function hardReload() {
+  // 화면 파일을 새로 받도록 주소에 표시를 붙여 다시 연다
+  const u = new URL(location.href);
+  u.searchParams.set('v', String(Date.now()));
+  location.replace(u.toString());
+}
+
+function renderSync() {
+  const btn = $('sync');
+  const newer = sync.server && sync.server !== APP_VERSION;
+  const down = sync.fails >= 2;
+  const mode = sync.update ? 'update' : newer ? 'newer' : down ? 'down' : sync.slow ? 'slow' : 'ok';
+  btn.dataset.mode = mode;
+  btn.title = { ok: '동기화 정상', slow: '서버가 느려요', down: '서버에 닿지 않아요', newer: '새 버전이 있어요', update: '업데이트 모드' }[mode];
+  $('sync-label').textContent = { ok: '동기화', slow: '느림', down: '끊김', newer: '새 버전', update: '업데이트 중' }[mode];
+  const ago = sync.last ? Math.round((Date.now() - sync.last) / 1000) : null;
+  $('sync-info').innerHTML = `마지막 동기화 ${ago === null ? '아직' : `${ago}초 전`} · 응답 ${sync.ms ? `${fmt(sync.ms)}ms` : '—'}${sync.fails ? ` · 실패 ${sync.fails}번` : ''}<br>
+    받는 간격 ${sync.update ? '5초 (업데이트 확인)' : sync.slow || sync.fails ? '10초 (느려서 늦춤)' : '2.5초'} · 화면 v${APP_VERSION} · 서버 ${sync.server ? `v${esc(sync.server)}` : '확인 전'}`;
+  $('sync-apply').classList.toggle('hidden', !newer);
+  $('sync-mode').textContent = sync.update ? '업데이트 모드 끝내기' : '🛠 업데이트 모드 켜기';
+  $('sync-banner').classList.toggle('hidden', !(sync.update || down));
+  $('sync-banner-off').classList.toggle('hidden', !sync.update);
+  $('sync-banner-text').textContent = sync.update
+    ? '🛠 업데이트 모드: 버튼을 잠시 잠갔어요. 5초마다 서버를 확인하고, 새 버전이 뜨면 자동으로 새로고침해요.'
+    : '📡 서버에 닿지 않아요. 10초마다 다시 시도해요. 배포 중이면 [업데이트 모드]를 켜 두세요.';
+}
+
+$('sync').addEventListener('click', () => {
+  const panel = $('sync-panel');
+  const open = panel.classList.toggle('hidden') === false;
+  $('sync').setAttribute('aria-expanded', String(open));
+  if (open) { checkVersion().then(renderSync); renderSync(); }
+});
+$('sync-now').addEventListener('click', async () => {
+  chatSeen = '';
+  sync.fails = 0;
+  await Promise.all([refresh(), checkVersion()]);
+  renderSync();
+  toast(sync.fails ? '아직 서버에 닿지 않아요' : '최신 상태로 맞췄어요');
+  schedule();
+});
+$('sync-mode').addEventListener('click', () => setUpdateMode(!sync.update));
+$('sync-banner-off').addEventListener('click', () => setUpdateMode(false));
+$('sync-apply').addEventListener('click', hardReload);
+$('sync-reload').addEventListener('click', hardReload);
+document.addEventListener('click', (e) => {
+  if (!e.target.closest('#sync, #sync-panel')) { $('sync-panel').classList.add('hidden'); $('sync').setAttribute('aria-expanded', 'false'); }
+});
+
 let timer = null;
+function schedule(gap) {
+  clearTimeout(timer);
+  const wait = gap ?? (sync.update ? 5000 : (sync.slow || sync.fails ? 10000 : 2500));
+  timer = setTimeout(tick, wait);
+}
+async function tick() {
+  if (sync.update) {
+    const v = await checkVersion();
+    // 새 버전이 떴거나, 끊겼던 서버가 돌아왔으면(배포가 끝났다는 뜻) 화면을 새로 받는다
+    if (v && (v !== APP_VERSION || sync.sawDown)) { hardReload(); return; }
+    if (!v) sync.sawDown = true;
+    else await refresh();
+  } else if (!document.hidden) {
+    await refresh();
+    if (Date.now() - sync.checked > 60000) await checkVersion();
+  }
+  renderSync();
+  schedule();
+}
+
 async function start() {
   const st = await api('/api/auth/status');
   if (!st.authed) { showLock(); return; }
@@ -455,9 +569,14 @@ async function start() {
   $('app').classList.remove('hidden');
   const first = await api(`/api/state${selected ? `?goal=${encodeURIComponent(selected)}` : ''}`).catch(() => null);
   if (first) { for (const g of first.goals) prevStatus[g.id] = g.status; }
+  if (localStorage.getItem(SYNC_KEY)) { sync.update = true; document.body.classList.add('updating'); }
+  await checkVersion();
+  if (sync.update && new URL(location.href).searchParams.has('v')) {
+    setUpdateMode(false);
+    toast(`업데이트 끝! 화면 v${APP_VERSION} 로 다시 받았어요 ✨`);
+  }
   await refresh();
-  clearInterval(timer);
-  timer = setInterval(() => { if (!document.hidden) refresh(); }, 2500);
+  schedule();
 }
 
 start();

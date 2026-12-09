@@ -107,3 +107,13 @@ test('대표 화면: 인터뷰·매뉴얼 고치기·소통방', async () => {
   assert.equal(job.kind, 'chat');
   assert.match(job.payload.manual, /안전 규칙/);
 });
+
+test('버전: 잠겨 있어도 버전만은 알려 주고, 화면 버전과 같다', async () => {
+  const fs = await import('node:fs');
+  const { APP_VERSION } = await import('../lib/version.js');
+  const r = await worker.fetch(req('/api/version'), env());
+  assert.equal(r.status, 200);
+  assert.deepEqual(await r.json(), { version: APP_VERSION });
+  const app = fs.readFileSync(new URL('../public/app.js', import.meta.url), 'utf8');
+  assert.match(app, new RegExp(`APP_VERSION = '${APP_VERSION.replace(/\./g, '\\.')}'`));
+});

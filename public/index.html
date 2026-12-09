@@ -46,6 +46,17 @@
 
   <main id="app" class="hidden">
     <header class="top">
+      <div class="sync-wrap">
+        <button id="sync" class="sync-btn" data-mode="ok" aria-haspopup="true" aria-expanded="false" aria-controls="sync-panel"><span class="sync-ico" aria-hidden="true">🔄</span> <span id="sync-label">동기화</span></button>
+        <div id="sync-panel" class="sync-panel hidden" role="dialog" aria-label="동기화와 업데이트">
+          <p id="sync-info" class="hint"></p>
+          <button id="sync-now">지금 동기화</button>
+          <button id="sync-apply" class="warn hidden">✨ 새 버전 적용 (새로고침)</button>
+          <button id="sync-mode" class="ghost">🛠 업데이트 모드 켜기</button>
+          <button id="sync-reload" class="ghost">화면 새로 받기</button>
+          <p class="hint">서버가 느리면 알아서 10초 간격으로 늦춰요. 배포할 때 업데이트 모드를 켜 두면 버튼을 잠그고 기다렸다가 새 버전이 뜨면 자동으로 새로고침해요.</p>
+        </div>
+      </div>
       <h1>🏢 클로드 오피스</h1>
       <nav class="tabs" role="tablist" aria-label="화면">
         <button role="tab" data-tab="office" aria-selected="true">사무실</button>
@@ -56,6 +67,8 @@
       <div id="totals" class="totals"></div>
       <button id="logout" class="ghost" aria-label="잠그기">🔒</button>
     </header>
+
+    <div id="sync-banner" class="sync-banner hidden" role="status"><span id="sync-banner-text"></span> <button id="sync-banner-off" class="mini ghost">업데이트 모드 끝내기</button></div>
 
     <!-- ── 사무실 ── -->
     <section id="tab-office" class="tab-page">
