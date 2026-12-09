@@ -1,7 +1,11 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { startChatRound } from '../lib/chat.js';
 import { MemoryStore } from '../lib/store-memory.js';
-import { createGoal, approveGoal, stopGoal, resumeGoal, handleResult, normalizePlan } from '../lib/orchestrator.js';
+import {
+  createGoal, approveGoal, stopGoal, resumeGoal, handleResult, normalizePlan,
+  likeGoal, redoGoal, rejectGoal, answerModel, getReport, loadManual, submitInterview, loungeLog, requestTidy, prepareJob,
+} from '../lib/orchestrator.js';
 
 const usage = (n = 1000) => ({ input_tokens: n, output_tokens: 100, cache_creation_input_tokens: 0, cache_read_input_tokens: 5000, total_cost_usd: 0.01 });
 
@@ -38,8 +42,13 @@ test('목표 → 기획 → 승인 → 카드별 개발·시험·검수 → 기�
     assert.equal(review.payload.test.ok, true);
     await handleResult(s, review, { ok: true, result: { pass: true, reason: '좋음' }, usage: usage(300) });
   }
-  const rec = await finish(s, 'record', { ok: true, result: { summary: '끝' }, usage: usage(200) });
+  const rec = await finish(s, 'record', { ok: true, result: { summary: '끝', changed: '버튼이 보임', how_to_check: '1. 앱 열기', manual_ok: '지킴' }, usage: usage(200) });
   assert.ok(rec.payload.notes.some((n) => n.includes('메모0')));
+  assert.equal((await s.getGoal(goal.id)).status, 'review', '기록이 끝나면 대표석으로');
+  const rep = await getReport(s, goal.id);
+  assert.equal(rep.how_to_check, '1. 앱 열기');
+  assert.equal(rep.branch, `office/${goal.id}`);
+  await likeGoal(s, goal.id);
   assert.equal((await s.getGoal(goal.id)).status, 'done');
   const t = await s.ledgerTotals(goal.id);
   assert.equal(t.calls, 6, '기획1 + 개발2 + 검수2 + 기록1 (시험은 모델 호출 아님)');
@@ -60,13 +69,20 @@ test('개발 직원은 앞 사람 메모만 받는다', async () => {
   assert.equal(dev2.payload.card.seq, 2);
 });
 
-test('반려 2번이면 모델을 올리고, 3번이면 멈춘다', async () => {
+test('반려 2번이면 큰 모델을 허락받고 쓰고, 3번이면 멈춘다', async () => {
   const s = new MemoryStore();
   const goal = await createGoal(s, { title: 'x', repo: 'r' });
   await finish(s, 'plan', { ok: true, result: plan, usage: usage() });
   await approveGoal(s, goal.id);
   const models = [];
   for (let i = 0; i < 3; i++) {
+    if (i === 2) {
+      const [c] = await s.listCards(goal.id);
+      assert.equal(c.status, 'ask_model', '두 번 막히면 먼저 묻는다');
+      assert.equal((await s.getGoal(goal.id)).status, 'asking');
+      assert.equal(await s.claimJob(), null, '허락 전에는 아무것도 안 돈다');
+      await answerModel(s, c.id, true);
+    }
     const dev = await finish(s, 'dev', { ok: true, result: { note: 'n' }, usage: usage() });
     models.push(dev.model);
     await finish(s, 'test', { ok: true, result: { ok: false, output: 'FAIL x' } });
@@ -112,4 +128,105 @@ test('잘못된 입력과 기획 결과는 거부', async () => {
   const goal = await createGoal(s, { title: 'x', repo: 'r' });
   await finish(s, 'plan', { ok: true, result: { nonsense: 1 }, usage: usage() });
   assert.equal((await s.getGoal(goal.id)).status, 'failed');
+});
+
+test('큰 모델을 거절하면 같은 모델로 한 번 더', async () => {
+  const s = new MemoryStore();
+  const goal = await createGoal(s, { title: 'x', repo: 'r' });
+  await finish(s, 'plan', { ok: true, result: plan, usage: usage() });
+  await approveGoal(s, goal.id);
+  for (let i = 0; i < 2; i++) {
+    await finish(s, 'dev', { ok: true, result: { note: 'n' }, usage: usage() });
+    await finish(s, 'test', { ok: true, result: { skipped: true } });
+    await finish(s, 'review', { ok: true, result: { pass: false, reason: 'a.js:3 틀림' }, usage: usage() });
+  }
+  const [c] = await s.listCards(goal.id);
+  await answerModel(s, c.id, false);
+  const dev = await s.claimJob();
+  assert.equal(dev.model, 'haiku');
+});
+
+async function toReview(s, title = '버튼') {
+  const goal = await createGoal(s, { title, repo: 'r' });
+  await finish(s, 'plan', { ok: true, result: { cards: [plan.cards[0]] }, usage: usage() });
+  await approveGoal(s, goal.id);
+  await finish(s, 'dev', { ok: true, result: { note: 'n' }, usage: usage() });
+  await finish(s, 'test', { ok: true, result: { skipped: true } });
+  await finish(s, 'review', { ok: true, result: { pass: true, reason: 'ok' }, usage: usage() });
+  await finish(s, 'record', { ok: true, result: { summary: '끝' }, usage: usage() });
+  return goal;
+}
+
+test('[다시]: 이유가 매뉴얼로 가고, 반영 카드가 붙어 다시 돈다', async () => {
+  const s = new MemoryStore();
+  const goal = await toReview(s);
+  await assert.rejects(redoGoal(s, goal.id, ''), /이유/);
+  await redoGoal(s, goal.id, '아이 화면에 무서운 말 쓰지 마');
+  const lesson = await s.claimJob();
+  assert.equal(lesson.kind, 'lesson');
+  assert.equal(lesson.model, 'haiku');
+  assert.match(lesson.payload.index, /\[developer\]/, '지금 매뉴얼 목록을 함께 보낸다');
+  await handleResult(s, lesson, { ok: true, result: { layer: 'company', rule: '아이 화면에 무서운 말을 쓰지 않는다', conflicts_with: '' }, usage: usage(100) });
+  const m = await loadManual(s);
+  assert.equal(m.company[0].text, '아이 화면에 무서운 말을 쓰지 않는다');
+
+  const dev = await prepareJob(s, await s.claimJob());
+  assert.equal(dev.kind, 'dev');
+  assert.equal(dev.payload.card.seq, 2);
+  assert.match(dev.payload.manual, /① 안전 규칙[\s\S]*② 전사 매뉴얼[\s\S]*무서운 말/, '다음 일부터 매뉴얼이 실린다');
+  assert.equal((await s.getGoal(goal.id)).status, 'running');
+});
+
+test('같은 말 두 번이면 ★, 이번 일에만 해당하면 매뉴얼에 안 넣음, 부딪히면 대표가 고름', async () => {
+  const s = new MemoryStore();
+  const lesson = async (result) => {
+    await startChatRound(s, { text: '앞으로 버튼은 크게 해 줘' });
+    await handleResult(s, await s.claimJob(), { ok: true, result, usage: usage(50) });
+  };
+  await lesson({ layer: 'role', role: 'developer', rule: '버튼은 크게 만든다' });
+  await lesson({ layer: 'role', role: 'developer', rule: '버튼은 크게 만든다.' });
+  let m = await loadManual(s);
+  const line = m.roles.developer.find((l) => l.text.startsWith('버튼은 크게'));
+  assert.equal(line.stars, 2);
+  await lesson({ layer: 'none', rule: '이 버튼만 왼쪽으로' });
+  m = await loadManual(s);
+  assert.ok(!JSON.stringify(m).includes('왼쪽으로'));
+  await lesson({ layer: 'role', role: 'developer', rule: '버튼은 작게 만든다', conflicts_with: line.id });
+  m = await loadManual(s);
+  assert.equal(m.conflicts.length, 1);
+  assert.ok((await loungeLog(s)).some((l) => l.who === 'secretary' && l.text.includes('부딪혀')));
+});
+
+test('[거절]은 목표를 닫고 이유를 매뉴얼로 보낸다', async () => {
+  const s = new MemoryStore();
+  const goal = await toReview(s);
+  await rejectGoal(s, goal.id, '이런 기능은 필요 없어');
+  assert.equal((await s.getGoal(goal.id)).status, 'rejected');
+  assert.equal((await s.claimJob()).kind, 'lesson');
+});
+
+test('인터뷰는 0토큰: 전사 매뉴얼과 직원 구성 제안(아이 앱이면 아이 안전 검사)', async () => {
+  const s = new MemoryStore();
+  const p = await submitInterview(s, { users: '초등학생 아이들', never1: '광고 넣기', never2: '개인정보 저장' });
+  assert.match(p.why, /아이 안전/);
+  const m = await loadManual(s);
+  assert.equal(m.company.length, 3);
+  assert.ok(m.roles.reviewer.some((l) => l.text.includes('아이 화면')));
+  assert.equal(await s.claimJob(), null, '모델 호출 없음');
+});
+
+test('[정리하기]: 제안을 받아 하나씩 반영', async () => {
+  const s = new MemoryStore();
+  const { applyTidy } = await import('../lib/manual.js');
+  await requestTidy(s);
+  const job = await s.claimJob();
+  assert.equal(job.kind, 'tidy');
+  const m0 = await loadManual(s);
+  const [a, b] = m0.roles.developer;
+  await handleResult(s, job, { ok: true, result: { suggestions: [{ action: 'merge', ids: [a.id, b.id], text: '합친 줄', why: '비슷' }, { action: 'explode' }] }, usage: usage(60) });
+  const m = await loadManual(s);
+  assert.equal(m.tidy.suggestions.length, 1, '모르는 제안은 버림');
+  applyTidy(m, 0);
+  assert.deepEqual(m.roles.developer.map((l) => l.text), ['합친 줄']);
+  assert.throws(() => applyTidy(m, 0), /없는 제안/);
 });

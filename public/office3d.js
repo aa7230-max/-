@@ -13,7 +13,21 @@ export const DESKS = [
   { kind: 'test', x: 13.4, y: 2.3, o: 'x' },
   { kind: 'review', x: 1.0, y: 7.2, o: 'y' },
   { kind: 'record', x: 19.0, y: 6.0, o: 'y' },
+  { kind: 'secretary', x: 4.0, y: 9.8, o: 'x' },
 ];
+const CEO = { x: 10.4, y: 11.0, w: 3.0, d: 1.4 }; // 대표석 — 보고서가 날아오는 곳
+
+// 화면에 쓰는 직원 이름(앱 다른 곳과 같은 이름)
+export const STAFF = [
+  { role: 'planner', name: '토리', desk: 'plan', kinds: ['plan'], label: '🧭 토리 · 기획' },
+  { role: 'developer', name: '모모', desk: 'dev', kinds: ['dev'], label: '🛠️ 모모 · 개발' },
+  { role: 'tester', name: '테오', desk: 'test', kinds: ['test'], label: '🧪 테오 · 시험' },
+  { role: 'reviewer', name: '루미', desk: 'review', kinds: ['review'], label: '🔍 루미 · 검수' },
+  { role: 'recorder', name: '도담', desk: 'record', kinds: ['record'], label: '✍️ 도담 · 기록' },
+  { role: 'secretary', name: '하나', desk: 'secretary', kinds: ['lesson', 'tidy'], label: '📋 하나 · 비서' },
+];
+const BY_DESK = Object.fromEntries(STAFF.map((st) => [st.desk, st]));
+const deskOfRole = (role) => (STAFF.find((st) => st.role === role || st.desk === role) || {}).desk;
 const MEETING = { x: 8.2, y: 6.6, w: 4.2, d: 2.2 };
 
 // 직원마다 조금씩 다른 모습 — 몸은 모두 클로드 주황 블록
@@ -23,6 +37,7 @@ const LOOK = {
   test: { hat: 'helmet', hatC: '#e9b92f', pants: '#7a6a4f', eyes: 'worried' },
   review: { hat: null, hatC: null, pants: '#4a4a52', eyes: 'glasses' },
   record: { hat: 'beret', hatC: '#c2413b', pants: '#6b3d4f', eyes: 'happy' },
+  secretary: { hat: 'bow', hatC: '#e26d9a', pants: '#5a4a6b', eyes: 'bars' },
 };
 const ORANGE = '#d97757';
 const INK = '#1f1a17';
@@ -39,8 +54,17 @@ export function createOffice(canvas, getState) {
   let oy = 0;
   const iso = (x, y, z) => [ox + (x - y) * (TW / 2), oy + (x + y) * (TH / 2) - z * ZH];
 
-  let flight = null; // 서류가 날아가는 애니메이션
+  const LW = 1000; // 논리 크기 (화면 밀도에 맞춰 실제 픽셀은 더 크게)
+  const LH = 560;
+  const S = Math.min(2, Math.max(1, Math.round(globalThis.devicePixelRatio || 1)));
+  canvas.width = LW * S;
+  canvas.height = LH * S;
+  const reduce = globalThis.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+  const flights = []; // 서류가 날아가는 애니메이션
   let lastBusy = null;
+  let ceoPile = 0; // 대표석에 쌓인 서류
+  const talk = {}; // 책상 종류 → { text, until }
 
   function poly(pts, fill, stroke, lw = 1) {
     ctx.beginPath();
@@ -142,6 +166,11 @@ export function createOffice(canvas, getState) {
       list.push({ x: cx - 0.04, y: cy - 0.04, z: top, w: W + 0.08, d: D + 0.08, h: 0.16, c: L.hatC });
       list.push({ x: cx + W / 2 - 0.05, y: cy - 0.02, z: top + 0.16, w: 0.1, d: D + 0.04, h: 0.05, c: shade(L.hatC, 1.1), edge: null });
       hatTop = top + 0.21;
+    } else if (L.hat === 'bow') {
+      list.push({ x: cx + W / 2 - 0.26, y: cy + D / 2 - 0.08, z: top, w: 0.2, d: 0.16, h: 0.16, c: L.hatC, edge: null });
+      list.push({ x: cx + W / 2 + 0.06, y: cy + D / 2 - 0.08, z: top, w: 0.2, d: 0.16, h: 0.16, c: L.hatC, edge: null });
+      list.push({ x: cx + W / 2 - 0.06, y: cy + D / 2 - 0.06, z: top, w: 0.12, d: 0.12, h: 0.12, c: shade(L.hatC, 0.8), edge: null });
+      hatTop = top + 0.16;
     } else if (L.hat === 'beret') {
       list.push({ x: cx - 0.07, y: cy - 0.07, z: top, w: W + 0.14, d: D + 0.14, h: 0.08, c: L.hatC });
       list.push({ x: cx + W / 2 - 0.04, y: cy + D / 2 - 0.04, z: top + 0.08, w: 0.08, d: 0.08, h: 0.07, c: shade(L.hatC, 0.8), edge: null });
@@ -229,6 +258,16 @@ export function createOffice(canvas, getState) {
       list.push({ x, y, z: 0.42, w: 0.58, d: 0.58, h: 0.08, c: '#7c8796' });
     };
     for (const cx of [m.x + 0.5, m.x + 1.8, m.x + 3.1]) { chair(cx, m.y - 0.75); chair(cx, m.y + m.d + 0.15); }
+
+    // 대표석: 넓은 책상 + 큰 의자 + 명패
+    const c = CEO;
+    const cw = dark ? '#5a4030' : '#8a5a3c';
+    list.push({ x: c.x, y: c.y, z: 0, w: c.w, d: c.d, h: 0.85, c: cw });
+    list.push({ x: c.x - 0.05, y: c.y - 0.05, z: 0.85, w: c.w + 0.1, d: c.d + 0.1, h: 0.08, c: shade(cw, 1.15) });
+    list.push({ x: c.x + 1.1, y: c.y + 0.9, z: 0.93, w: 0.8, d: 0.22, h: 0.16, c: '#e9b92f' });
+    list.push({ x: c.x + 0.3, y: c.y + 0.2, z: 0.93, w: 0.5, d: 0.6, h: 0.04 + Math.min(ceoPile, 6) * 0.03, c: '#f4f1ea', edge: 'rgba(0,0,0,.15)' });
+    list.push({ x: c.x + 1.0, y: c.y - 0.9, z: 0, w: 1.0, d: 0.8, h: 0.5, c: '#2a2d33' });
+    list.push({ x: c.x + 1.0, y: c.y - 1.05, z: 0.5, w: 1.0, d: 0.15, h: 1.0, c: '#2a2d33' });
 
     // 책장(뒷벽) + 책
     const bx = 16.6;
@@ -360,29 +399,33 @@ export function createOffice(canvas, getState) {
   }
 
   function frame(t) {
-    const state = getState();
+    const state = getState() || {};
     const dark = matchMedia('(prefers-color-scheme: dark)').matches;
-    ctx.setTransform(1, 0, 0, 1, 0, 0);
-    ctx.clearRect(0, 0, canvas.width, canvas.height);
-    ox = canvas.width / 2 - ((ROOM.w - ROOM.d) * TW) / 4;
+    if (reduce) t = 0; // 움직임 줄이기 설정이면 멈춘 그림
+    ctx.setTransform(S, 0, 0, S, 0, 0);
+    ctx.clearRect(0, 0, LW, LH);
+    ox = LW / 2 - ((ROOM.w - ROOM.d) * TW) / 4;
     oy = ROOM.h * ZH + 14;
+    ceoPile = state.ceoWaiting ? 3 : 0;
 
     room(dark);
 
-    const active = state ? state.active || [] : [];
+    const active = state.active || [];
     const work = active.filter((j) => j.kind !== 'chat');
-    const busyKind = (work.find((j) => j.status === 'claimed') || {}).kind || null;
-    if (busyKind && busyKind !== lastBusy && lastBusy) {
+    const deskOfJob = (j) => (STAFF.find((st) => st.kinds.includes(j.kind)) || {}).desk;
+    const busyJob = work.find((j) => j.status === 'claimed');
+    const busyDesk = busyJob ? deskOfJob(busyJob) : null;
+    if (busyDesk && busyDesk !== lastBusy && lastBusy) {
       const a = DESKS.find((d) => d.kind === lastBusy);
-      const b = DESKS.find((d) => d.kind === busyKind);
-      if (a && b) flight = { a: seatOf(a), b: seatOf(b), t0: t };
+      const b = DESKS.find((d) => d.kind === busyDesk);
+      if (a && b) flights.push({ a: seatOf(a), b: seatOf(b), t0: performance.now() });
     }
-    if (busyKind) lastBusy = busyKind;
+    if (busyDesk) lastBusy = busyDesk;
 
     const boxes = [];
     const people = [];
     for (const d of DESKS) {
-      const job = work.find((j) => j.kind === d.kind);
+      const job = work.find((j) => deskOfJob(j) === d.kind);
       const busy = !!(job && job.status === 'claimed');
       desk(boxes, d, busy, t, dark);
       const [cx, cy] = seatOf(d);
@@ -390,13 +433,15 @@ export function createOffice(canvas, getState) {
       people.push({ d, job, busy, ...h });
     }
     furniture(boxes, dark);
-    if (flight) {
-      const p = Math.min(1, (t - flight.t0) / 1300);
-      const x = flight.a[0] + (flight.b[0] - flight.a[0]) * p;
-      const y = flight.a[1] + (flight.b[1] - flight.a[1]) * p;
-      const z = 1.3 + Math.sin(p * Math.PI) * 1.6;
+    const now = performance.now();
+    for (let i = flights.length - 1; i >= 0; i--) {
+      const f = flights[i];
+      const p = reduce ? 1 : Math.min(1, (now - f.t0) / 1400);
+      const x = f.a[0] + (f.b[0] - f.a[0]) * p;
+      const y = f.a[1] + (f.b[1] - f.a[1]) * p;
+      const z = 1.3 + Math.sin(p * Math.PI) * 1.8;
       boxes.push({ x, y, z, w: 0.4, d: 0.5, h: 0.05, c: '#ffffff', edge: 'rgba(0,0,0,.25)' });
-      if (p >= 1) flight = null;
+      if (p >= 1) flights.splice(i, 1);
     }
     // 뒤에 있는 것부터 그린다
     const key = (b) => (b.k !== undefined ? b.k : b.x + b.w / 2 + b.y + b.d / 2);
@@ -404,23 +449,27 @@ export function createOffice(canvas, getState) {
     boxes.forEach(box);
 
     label(MEETING.x + MEETING.w / 2, MEETING.y + MEETING.d + 1.3, '💬 회의 테이블 (소통방)', dark);
+    label(CEO.x + CEO.w / 2 + 0.6, CEO.y + CEO.d + 0.6, '👑 대표석', dark);
     label(19.0, 14.3, '🛋️ 휴게실', dark);
 
     // 최근 소통방 말(9초 안) — 말한 직원 머리 위에
-    const now = Date.now();
     const said = {};
-    for (const m of (state && state.chat) || []) {
-      if (now - Number(m.created_at) < 9000) said[m.author] = m.text;
+    for (const m of state.chat || []) {
+      if (Date.now() - Number(m.created_at) < 9000) said[deskOfRole(m.author) || m.author] = m.text;
     }
     const chatJob = active.find((j) => j.kind === 'chat');
+    const dots = '.'.repeat(1 + (Math.floor(now / 400) % 3));
 
     for (const { d, job, busy, head, foot } of people) {
-      const role = state && state.roles ? state.roles[d.kind] : null;
-      label(foot[0] + 0.55, foot[1] + 0.55, role ? `${role.emoji} ${role.name}` : d.kind, dark);
-      if (busy) {
-        const card = job.card_id && state.cards.find((c) => c.id === job.card_id);
-        const dots = '.'.repeat(1 + (Math.floor(t / 400) % 3));
-        bubble(...head, `${card ? `카드 ${card.seq}` : '일하는 중'}${dots}`, ORANGE, dark);
+      const st = BY_DESK[d.kind];
+      label(foot[0] + 0.55, foot[1] + 0.55, st ? st.label : d.kind, dark);
+      const tk = talk[d.kind];
+      if (tk && tk.until > now) bubble(...head, clip(tk.text, 20), '#e26d9a', dark);
+      else if (busy) {
+        const title = state.cardTitle ? state.cardTitle(job) : '';
+        bubble(...head, `${title || '일하는 중'}${dots}`, ORANGE, dark);
+      } else if (state.askRole && deskOfRole(state.askRole) === d.kind) {
+        bubble(...head, '🙋 모델 올려도 될까요?', '#d99a26', dark);
       } else if (said[d.kind]) {
         bubble(...head, `💬 ${clip(said[d.kind], 16)}`, '#2f9e8e', dark);
       } else if (job) {
@@ -428,10 +477,37 @@ export function createOffice(canvas, getState) {
       }
     }
     if (chatJob && chatJob.status === 'claimed') {
-      const dots = '.'.repeat(1 + (Math.floor(t / 400) % 3));
       bubble(MEETING.x + MEETING.w / 2, MEETING.y + MEETING.d / 2, 1.6, `직원들 생각하는 중${dots}`, '#2f9e8e', dark);
     }
+    if (state.ceoWaiting) bubble(CEO.x + 0.6, CEO.y + 0.5, 1.6, '📄 대표님 확인 기다려요', '#e9b92f', dark);
     requestAnimationFrame(frame);
   }
   requestAnimationFrame(frame);
+
+  return {
+    say(role, text, ms = 6000) {
+      const k = deskOfRole(role);
+      if (k) talk[k] = { text, until: performance.now() + ms };
+    },
+    deliver(role, text) {
+      const d = DESKS.find((x) => x.kind === deskOfRole(role));
+      if (!d) return;
+      flights.push({ a: seatOf(d), b: [CEO.x + 0.5, CEO.y + 0.4], t0: performance.now() });
+      if (text) this.say(role, text, 5000);
+    },
+  };
+}
+
+/** 예전 장면과 같은 사용법: update · say · deliver · char */
+export class OfficeScene {
+  constructor(canvas) {
+    this.view = { active: [] };
+    this.ctl = createOffice(canvas, () => this.view);
+  }
+  update({ jobs = [], cardTitle = null, ceoWaiting = false, askRole = null, chat = [] }) {
+    this.view = { active: jobs, cardTitle, ceoWaiting, askRole, chat };
+  }
+  say(role, text, ms) { this.ctl.say(role, text, ms); }
+  deliver(role, text) { this.ctl.deliver(role, text); }
+  char(role) { return STAFF.find((st) => st.role === role) || { kinds: [] }; }
 }

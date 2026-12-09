@@ -18,7 +18,7 @@ test('대표가 말하면 한 판(호출 1번)에 직원 여러 명이 답한다
   const chat = await s.listChat();
   assert.deepEqual(chat.map((m) => m.author), ['ceo', 'dev', 'test', 'plan']);
   assert.ok(chat.at(-1).text.length <= CHAT_LIMITS.maxChars);
-  assert.equal((await s.ledgerTotals('chat')).calls, 1);
+  assert.equal((await s.ledgerTotals(job.goal_id)).calls, 1);
   assert.equal(await s.claimJob(), null, '직원끼리 끝없이 이어 떠들지 않음');
 });
 
@@ -36,7 +36,7 @@ test('직원이 답하는 사이 대표가 또 말하면 한 판만 더 돈다',
 
 test('하루 수다 토큰을 넘으면 쉰다', async () => {
   const s = new MemoryStore();
-  await s.addLedger({ goal_id: 'chat', card_id: null, kind: 'chat', model: 'haiku', input_tokens: CHAT_LIMITS.dailyTokens, output_tokens: 0, cache_write: 0, cache_read: 0, cost_usd: 0, duration_ms: 0 });
+  await s.addLedger({ goal_id: '-', card_id: null, kind: 'chat', model: 'haiku', input_tokens: CHAT_LIMITS.dailyTokens, output_tokens: 0, cache_write: 0, cache_read: 0, cost_usd: 0, duration_ms: 0 });
   const r = await startChatRound(s, { text: '수다 떨자' });
   assert.equal(r.queued, false);
   assert.equal(await s.claimJob(), null);

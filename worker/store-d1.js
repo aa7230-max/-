@@ -32,10 +32,10 @@ export class D1Store {
     await this.q(`UPDATE ${table} SET ${keys.map((k) => `${k}=?`).join(',')} WHERE id=?`, ...vals, id).run();
   }
 
-  async insertCards(goalId, cards) {
+  async insertCards(goalId, cards, startSeq = 1) {
     await this.db.batch(cards.map((c, i) => this.q(
       'INSERT INTO cards(id,goal_id,seq,title,done_when,files,model,budget,status,attempts) VALUES(?,?,?,?,?,?,?,?,?,0)',
-      newId('c'), goalId, i + 1, c.title, c.done_when, JSON.stringify(c.files), c.model, c.budget, 'todo',
+      newId('c'), goalId, startSeq + i, c.title, c.done_when, JSON.stringify(c.files), c.model, c.budget, 'todo',
     )));
   }
   async listCards(goalId) { return (await this.q('SELECT * FROM cards WHERE goal_id=? ORDER BY seq', goalId).all()).results.map(parseCard); }

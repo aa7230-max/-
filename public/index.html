@@ -26,76 +26,125 @@
     </div>
   </section>
 
+  <!-- 비서 첫 인터뷰 (모델 호출 없음) -->
+  <dialog id="interview" aria-labelledby="iv-title">
+    <form id="iv-form" method="dialog">
+      <h2 id="iv-title">📋 비서 하나예요. 처음 오셨네요!</h2>
+      <p class="hint">답이 <b>② 전사 매뉴얼</b>이 돼요. 바쁘면 앞의 두 칸만 적고 [짧게]를 누르세요.</p>
+      <label>이 앱은 누가 쓰나요? <input id="iv-users" maxlength="150" placeholder="예: 초등학생 아이들, 나 혼자, 밴드 멤버" required></label>
+      <label>절대 하면 안 되는 것 하나 <input id="iv-never1" maxlength="150" placeholder="예: 광고 넣기"></label>
+      <div id="iv-more">
+        <label>절대 하면 안 되는 것 둘 <input id="iv-never2" maxlength="150" placeholder="예: 개인정보 저장"></label>
+        <label>말투 <input id="iv-tone" maxlength="100" placeholder="예: 다정한 존댓말"></label>
+      </div>
+      <div class="row">
+        <button type="button" id="iv-short" class="ghost">짧게</button>
+        <button type="submit" id="iv-ok">이대로 할게요</button>
+      </div>
+    </form>
+  </dialog>
+
   <main id="app" class="hidden">
     <header class="top">
       <h1>🏢 클로드 오피스</h1>
+      <nav class="tabs" role="tablist" aria-label="화면">
+        <button role="tab" data-tab="office" aria-selected="true">사무실</button>
+        <button role="tab" data-tab="manual" aria-selected="false">매뉴얼 <span id="manual-dot" class="dot hidden" aria-label="확인할 것 있음"></span></button>
+        <button role="tab" data-tab="company" aria-selected="false">회사</button>
+      </nav>
       <div id="bridge" class="pill" aria-live="polite">맥 브릿지 확인 중…</div>
       <div id="totals" class="totals"></div>
-      <button id="logout" class="ghost" aria-label="잠그기">🔒 잠그기</button>
+      <button id="logout" class="ghost" aria-label="잠그기">🔒</button>
     </header>
 
-    <div class="layout">
-      <aside class="side">
-        <form id="goal-form" class="card-box">
-          <h2>새 목표</h2>
-          <label>무엇을 할까요? <textarea id="goal-title" rows="3" required maxlength="500" placeholder="예: 구름 앱 설정 화면의 가로 넘침 고치기"></textarea></label>
-          <label>저장소 (맥 브릿지에 등록한 이름) <input id="goal-repo" list="repo-list" required pattern="[A-Za-z0-9._\-]{1,64}"></label>
-          <datalist id="repo-list"></datalist>
-          <label>카드 하나 토큰 예산 <input id="goal-budget" type="number" min="10000" step="10000" value="200000"></label>
-          <button type="submit">기획 팀장에게 맡기기</button>
-          <p id="goal-msg" class="msg" role="alert"></p>
-        </form>
-        <div class="card-box">
-          <h2>목표 목록</h2>
-          <ul id="goals" class="goals"></ul>
-        </div>
-      </aside>
-
-      <section class="main">
+    <!-- ── 사무실 ── -->
+    <section id="tab-office" class="tab-page">
+      <div class="office-grid">
         <div class="card-box office-box">
-          <canvas id="office" width="1000" height="560" aria-label="사무실: 직원들이 지금 하는 일"></canvas>
+          <canvas id="office" aria-label="사무실: 직원들이 지금 하는 일"></canvas>
           <ul id="staff" class="staff" aria-label="직원 상태"></ul>
         </div>
 
-        <div class="card-box chat-box">
-          <div class="chat-head">
-            <h2>💬 직원 소통방</h2>
-            <span id="chat-budget" class="hint"></span>
-          </div>
-          <ol id="chat" class="chat" aria-live="polite" aria-label="소통방 대화"></ol>
-          <form id="chat-form" class="chat-form">
-            <label class="sr-only" for="chat-text">직원들에게 한마디</label>
-            <input id="chat-text" maxlength="1000" autocomplete="off" placeholder="직원들에게 한마디 (예: 요즘 구름 앱에서 불편한 거 있어?)">
-            <button type="submit">보내기</button>
-            <button type="button" id="chat-idle" class="ghost">직원끼리 수다</button>
+        <aside class="desk-col">
+          <form id="goal-form" class="card-box">
+            <h2>요청 한 줄</h2>
+            <textarea id="goal-title" rows="2" required maxlength="500" aria-label="하고 싶은 일" placeholder="예: 할 일을 다 체크하면 칭찬 한마디 보여 줘"></textarea>
+            <div class="row">
+              <input id="goal-repo" list="repo-list" required pattern="[A-Za-z0-9._\-]{1,64}" aria-label="저장소" placeholder="저장소 (예: clover)">
+              <datalist id="repo-list"></datalist>
+              <button type="submit">기획에 맡기기</button>
+            </div>
+            <details class="hint"><summary>카드 하나 토큰 예산</summary><input id="goal-budget" type="number" min="10000" step="10000" value="200000" aria-label="카드 하나 토큰 예산"></details>
+            <p id="goal-msg" class="msg" role="alert"></p>
           </form>
-          <p id="chat-msg" class="msg" role="alert"></p>
-          <p class="hint">직원들은 대표님이 말하거나 [직원끼리 수다]를 누를 때만 한 판(가벼운 모델 1번 호출) 이야기합니다. 좋은 아이디어는 [💡 목표로]를 눌러 일감으로 만드세요.</p>
-        </div>
 
-        <div id="goal-head" class="card-box goal-head"></div>
+          <div id="ceo" class="card-box ceo-box" aria-live="polite"></div>
 
+          <div class="card-box lounge-box">
+            <h2>💬 직원 소통방 <small id="chat-budget" class="hint"></small></h2>
+            <ol id="chat" class="lounge" aria-live="polite" aria-label="소통방 대화"></ol>
+            <form id="chat-form" class="row">
+              <input id="chat-text" maxlength="1000" autocomplete="off" aria-label="직원들에게 한마디" placeholder="한마디, 또는 &quot;앞으로 ~해 줘&quot;">
+              <button type="submit">보내기</button>
+            </form>
+            <div class="row"><button type="button" id="chat-idle" class="ghost">직원끼리 수다</button></div>
+            <p id="chat-msg" class="msg" role="alert"></p>
+            <p class="hint">말하거나 [직원끼리 수다]를 누를 때만 한 판(Haiku 1번) 이야기해요. "앞으로 ~"는 비서가 매뉴얼로 정리해요.</p>
+          </div>
+        </aside>
+      </div>
+
+      <div class="card-box goal-bar">
+        <label class="hint" for="goal-pick">목표</label>
+        <select id="goal-pick"></select>
+        <div id="goal-head" class="goal-head"></div>
+      </div>
+
+      <div class="card-box">
+        <h2>작업 카드</h2>
+        <div id="board" class="board"></div>
+      </div>
+
+      <div class="split">
         <div class="card-box">
-          <h2>작업 카드</h2>
-          <div id="board" class="board"></div>
+          <h2>인계 메모</h2>
+          <ol id="notes" class="notes"></ol>
         </div>
+        <div class="card-box">
+          <h2>토큰 장부</h2>
+          <table class="ledger">
+            <thead><tr><th>카드</th><th>일</th><th>모델</th><th>입력</th><th>출력</th><th>캐시 저장</th><th>캐시 재사용</th></tr></thead>
+            <tbody id="ledger"></tbody>
+          </table>
+          <p class="hint">입력+출력+캐시 저장이 예산에 잡히고, 캐시 재사용은 따로 보여 줘요. 숫자는 Claude Code가 돌려준 실제 값이에요.</p>
+        </div>
+      </div>
+    </section>
 
-        <div class="split">
-          <div class="card-box">
-            <h2>인계 메모</h2>
-            <ol id="notes" class="notes"></ol>
-          </div>
-          <div class="card-box">
-            <h2>토큰 장부</h2>
-            <table class="ledger">
-              <thead><tr><th>카드</th><th>일</th><th>모델</th><th>입력</th><th>출력</th><th>캐시 저장</th><th>캐시 재사용</th></tr></thead>
-              <tbody id="ledger"></tbody>
-            </table>
-            <p class="hint">입력+출력+캐시 저장이 예산에 잡히고, 캐시 재사용은 따로 보여 줍니다. 숫자는 Claude Code가 돌려준 실제 값입니다.</p>
-          </div>
+    <!-- ── 매뉴얼 ── -->
+    <section id="tab-manual" class="tab-page hidden">
+      <div class="card-box">
+        <div class="row between">
+          <h2>📒 업무 매뉴얼</h2>
+          <button id="tidy" class="ghost">정리하기</button>
         </div>
-      </section>
-    </div>
+        <p class="hint">직원은 일을 받을 때마다 세 층을 받아요. [다시]를 누르며 적은 이유와 휴게실에서 "앞으로 ~해"라고 한 말이 여기 쌓여요. ★는 두 번 이상 말한 것이에요.</p>
+        <p id="tidy-remind" class="remind hidden">📋 비서: 일주일 넘게 정리를 안 했어요. 가끔 [정리하기]를 눌러 주세요.</p>
+        <div id="conflicts"></div>
+        <div id="tidy-list"></div>
+      </div>
+      <div id="manual" class="manual"></div>
+    </section>
+
+    <!-- ── 회사 ── -->
+    <section id="tab-company" class="tab-page hidden">
+      <div class="card-box">
+        <h2>👥 직원</h2>
+        <p class="hint">직원을 늘리면 빨라지지만 구독 사용량도 빨리 줄어요. 지금은 한 번에 한 명씩 일해요.</p>
+        <p id="proposal" class="remind hidden"></p>
+        <div id="company" class="company"></div>
+      </div>
+    </section>
   </main>
   <script type="module" src="/app.js"></script>
 </body>

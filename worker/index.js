@@ -7,7 +7,12 @@
  */
 import { D1Store } from './store-d1.js';
 import * as auth from '../lib/auth.js';
-import { createGoal, approveGoal, stopGoal, resumeGoal, handleResult, OfficeError } from '../lib/orchestrator.js';
+import {
+  createGoal, approveGoal, stopGoal, resumeGoal, handleResult, OfficeError, OFFICE, prepareJob,
+  likeGoal, redoGoal, rejectGoal, answerModel, getReport, loadManual, saveManual, requestTidy,
+  submitInterview, STAFF_NAMES,
+} from '../lib/orchestrator.js';
+import { SAFETY, MANUAL_ROLES, addLine, editLine, removeLine, resetRole, applyTidy, resolveConflict } from '../lib/manual.js';
 import { ROLES } from '../lib/roles.js';
 import { startChatRound, chatState } from '../lib/chat.js';
 
@@ -96,12 +101,13 @@ async function handleBridge(store, req, env, path) {
     }));
     const job = await store.claimJob();
     if (!job) return json({ job: null });
-    const goal = job.kind === 'chat' ? { status: 'running' } : await store.getGoal(job.goal_id);
+    const goal = job.goal_id === OFFICE ? { status: 'office' } : await store.getGoal(job.goal_id);
     if (!goal || goal.status === 'stopped') {
       await store.finishJob(job.id, 'cancelled', null);
       return json({ job: null });
     }
-    return json({ job: { id: job.id, kind: job.kind, model: job.model, payload: job.payload } });
+    const ready = await prepareJob(store, job);
+    return json({ job: { id: ready.id, kind: ready.kind, model: ready.model, payload: ready.payload } });
   }
   if (path === '/api/bridge/result') {
     const job = await store.getJob(String(b.jobId || ''));
@@ -119,9 +125,16 @@ async function handleApi(store, req, url) {
     const goal = id ? await store.getGoal(id) : null;
     const bridge = JSON.parse((await store.getSetting('bridge')) || 'null');
     const active = (await store.listActiveJobs()).map((j) => ({ id: j.id, goal_id: j.goal_id, card_id: j.card_id, kind: j.kind, model: j.model, status: j.status, claimed_at: j.claimed_at }));
+    const cards = goal ? await store.listCards(goal.id) : [];
+    const asks = {};
+    for (const c of cards) if (c.status === 'ask_model') asks[c.id] = await store.getSetting(`ask:${c.id}`);
     return json({
-      roles: ROLES, goals, goal, active, bridge,
-      cards: goal ? await store.listCards(goal.id) : [],
+      roles: ROLES, goals, goal, active, bridge, asks,
+      report: goal && ['review', 'done', 'rejected'].includes(goal.status) ? await getReport(store, goal.id) : null,
+      manual: { safety: SAFETY, roleNames: MANUAL_ROLES, ...(await loadManual(store)) },
+      staffNames: STAFF_NAMES,
+      interview: JSON.parse((await store.getSetting('interview')) || 'null'),
+      cards,
       notes: goal ? await store.listNotes(goal.id, 60) : [],
       ledger: goal ? await store.ledgerRows(goal.id) : [],
       chat: await store.listChat(60),
@@ -139,12 +152,34 @@ async function handleApi(store, req, url) {
     const context = goals[0] ? `지금 회사의 최근 목표: ${goals[0].title} (${goals[0].status})` : '';
     return json(await startChatRound(store, { text: b.text, context }));
   }
-  const m = path.match(/^\/api\/goals\/(g_[0-9a-f]{12})\/(approve|stop|resume)$/);
-  if (req.method === 'POST' && m) {
-    const fn = { approve: approveGoal, stop: stopGoal, resume: resumeGoal }[m[2]];
-    await fn(store, m[1]);
+  if (req.method !== 'POST') return json({ error: '없는 주소' }, 404);
+  const m = path.match(/^\/api\/goals\/(g_[0-9a-f]{12})\/(approve|stop|resume|like|redo|reject)$/);
+  if (m) {
+    const b = await body(req);
+    const fn = { approve: approveGoal, stop: stopGoal, resume: resumeGoal, like: likeGoal, redo: redoGoal, reject: rejectGoal }[m[2]];
+    await fn(store, m[1], b.reason);
     return json({ ok: true });
   }
+  const mc = path.match(/^\/api\/cards\/(c_[0-9a-f]{12})\/model$/);
+  if (mc) { await answerModel(store, mc[1], !!(await body(req)).allow); return json({ ok: true }); }
+  const b = await body(req);
+  if (path.startsWith('/api/manual/')) {
+    const op = path.slice('/api/manual/'.length);
+    if (op === 'tidy') { await requestTidy(store); return json({ ok: true }); }
+    const man = await loadManual(store);
+    try {
+      if (op === 'line') addLine(man, { layer: b.layer === 'company' ? 'company' : 'role', role: b.role, text: b.text, source: 'ceo' });
+      else if (op === 'edit') editLine(man, String(b.id || ''), b.text);
+      else if (op === 'remove') removeLine(man, String(b.id || ''));
+      else if (op === 'reset') resetRole(man, String(b.role || ''));
+      else if (op === 'tidy/apply') applyTidy(man, Number(b.index));
+      else if (op === 'conflict') resolveConflict(man, String(b.id || ''), b.keep === 'new' ? 'new' : 'old');
+      else return json({ error: '없는 주소' }, 404);
+    } catch (e) { throw e instanceof OfficeError ? e : new OfficeError(e.message); }
+    await saveManual(store, man);
+    return json({ ok: true });
+  }
+  if (path === '/api/interview') return json({ proposal: await submitInterview(store, b) });
   return json({ error: '없는 주소' }, 404);
 }
 

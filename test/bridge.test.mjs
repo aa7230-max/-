@@ -54,3 +54,16 @@ test('검수는 diff 와 완료 조건만 받는다', async () => {
   assert.match(prompt, /바뀐 줄/);
   assert.match(prompt, /명령 실행이 꺼져/);
 });
+
+test('매뉴얼은 역할 지시문 뒤에 붙고, 비서 일은 도구 없이 저장소 없이 돈다', async () => {
+  const args = claudeArgs('dev', 'sonnet', '① 안전 규칙\n- x');
+  assert.match(args[args.indexOf('--append-system-prompt') + 1], /개발 직원[\s\S]*① 안전 규칙/);
+  const calls = [];
+  const deps = { runClaude: async (_c, o) => { calls.push(o); return { text: '{"layer":"company","rule":"짧게"}', usage: { input_tokens: 9 } }; } };
+  const r = await runJob(config({}), { kind: 'lesson', model: 'haiku', payload: { reason: '길어', index: '' } }, deps);
+  assert.equal(r.ok, true);
+  assert.equal(r.result.rule, '짧게');
+  assert.equal(calls[0].kind, 'lesson');
+  const lesson = claudeArgs('lesson', 'haiku');
+  assert.match(lesson[lesson.indexOf('--disallowedTools') + 1], /Bash.*Edit/);
+});
