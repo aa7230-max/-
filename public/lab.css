@@ -1,0 +1,35 @@
+/* 시뮬레이션실 — 오피스 공용 변수(styles.css)를 그대로 쓴다. */
+.lab { max-width: 1200px; margin: 0 auto; padding: 1rem; }
+.lab .top { border: 0; padding: .8rem 0; }
+.lab h1 { font-size: 1.3rem; }
+.lab-nav { display: flex; gap: .5rem; flex-wrap: wrap; }
+.lab-nav a { color: var(--ink); font-size: .85rem; }
+.lab .lede { color: var(--muted); font-size: .9rem; margin: .2rem 0 1rem; }
+
+.lab-grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 1rem; align-items: start; }
+@media (max-width: 900px) { .lab-grid { grid-template-columns: 1fr; } }
+
+.lab-panel { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: .9rem; }
+.lab-panel h2 { font-size: .95rem; }
+#editor { width: 100%; min-height: 420px; font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace; font-size: .82rem; line-height: 1.5; resize: vertical; }
+#preview { width: 100%; height: 460px; border: 1px solid var(--line); border-radius: 8px; background: #fff; display: block; }
+.preview-wrap { position: relative; }
+.preview-note { margin-top: .5rem; }
+
+.toolbar { display: flex; gap: .5rem; flex-wrap: wrap; align-items: center; margin-bottom: .6rem; }
+.toolbar select { font: inherit; padding: .4rem; border-radius: 8px; border: 1px solid var(--line); background: var(--card); color: var(--ink); }
+.toolbar .spacer { flex: 1; }
+
+.save-row { display: flex; gap: .5rem; flex-wrap: wrap; margin-top: .6rem; }
+.save-row input { flex: 1; min-width: 10rem; margin-top: 0; }
+.saves { list-style: none; padding: 0; margin: .6rem 0 0; display: grid; gap: .35rem; font-size: .86rem; }
+.saves li { display: flex; gap: .4rem; align-items: center; border-bottom: 1px dashed var(--line); padding: .3rem 0; }
+.saves li span { flex: 1; overflow-wrap: anywhere; }
+.saves li time { color: var(--muted); font-size: .78rem; }
+
+.export-box { margin-top: 1rem; }
+.export-box ol { margin: .4rem 0; padding-left: 1.2rem; font-size: .86rem; }
+.export-box li { margin-bottom: .3rem; }
+.appname-row { display: flex; gap: .5rem; flex-wrap: wrap; align-items: center; margin: .5rem 0; }
+.appname-row label { margin-bottom: 0; }
+.appname-row input { width: 16rem; margin-top: 0; }

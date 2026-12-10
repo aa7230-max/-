@@ -55,6 +55,86 @@ test('검수는 diff 와 완료 조건만 받는다', async () => {
   assert.match(prompt, /명령 실행이 꺼져/);
 });
 
+test('개발 실패(isError)면 git add/commit을 하지 않는다', async () => {
+  const cfg = config({ OFFICE_REPOS: 'clover=/tmp/clover' });
+  const gitCalls = [];
+  const deps = {
+    worktree: async () => '/tmp/wt',
+    git: async (_dir, ...args) => { gitCalls.push(args[0]); return args[0] === 'rev-parse' ? 'abc' : ''; },
+    runClaude: async () => ({ isError: true, text: 'claude 오류', usage: { input_tokens: 5 } }),
+  };
+  const r = await runJob(cfg, { kind: 'dev', model: 'haiku', payload: { repo: 'clover', goal_id: 'g', card: { seq: 1, title: 't', done_when: 'd', files: [] } } }, deps);
+  assert.equal(r.ok, false);
+  assert.equal(r.error, 'claude 오류');
+  assert.deepEqual(gitCalls, ['rev-parse'], '실패하면 add/commit 없음');
+});
+
+test('개발 성공 시에만 커밋한다', async () => {
+  const cfg = config({ OFFICE_REPOS: 'clover=/tmp/clover' });
+  const gitCalls = [];
+  const deps = {
+    worktree: async () => '/tmp/wt',
+    git: async (_dir, ...args) => { gitCalls.push(args[0]); return args[0] === 'rev-parse' ? 'abc' : ' M a.js'; },
+    runClaude: async () => ({ isError: false, text: '고침', usage: {} }),
+  };
+  const r = await runJob(cfg, { kind: 'dev', model: 'haiku', payload: { repo: 'clover', goal_id: 'g', card: { seq: 1, title: 't', done_when: 'd', files: [] } } }, deps);
+  assert.equal(r.ok, true);
+  assert.ok(gitCalls.includes('add') && gitCalls.includes('commit'));
+  assert.match(r.result.handover_md, /인계 메모/);
+});
+
+test('JSON 파싱 실패는 크래시가 아니라 구조화된 실패', async () => {
+  const cfg = config({ OFFICE_REPOS: 'clover=/tmp/clover' });
+  const deps = {
+    repoMap: async () => 'a.js · 1줄',
+    runClaude: async () => ({ isError: false, text: '그냥 문장뿐, JSON 없음', usage: { input_tokens: 3 } }),
+  };
+  const r = await runJob(cfg, { kind: 'plan', model: 'haiku', payload: { repo: 'clover', goal: 'x' } }, deps);
+  assert.equal(r.ok, false);
+  assert.match(r.error, /JSON 파싱 실패/);
+  assert.equal(r.usage.input_tokens, 3);
+
+  const deps2 = {
+    worktree: async () => '/tmp/wt',
+    git: async () => '',
+    runClaude: async () => ({ isError: false, text: '{"pass":', usage: {} }),
+  };
+  const r2 = await runJob(cfg, { kind: 'review', model: 'haiku', payload: { repo: 'clover', goal_id: 'g', card: { seq: 1, title: 't', done_when: 'd', files: [] }, test: { skipped: true } } }, deps2);
+  assert.equal(r2.ok, false);
+  assert.match(r2.error, /JSON 파싱 실패/);
+});
+
+test('publish 일: 브랜치를 push하고 PR 생성 URL을 돌려준다', async () => {
+  const cfg = config({ OFFICE_REPOS: 'clover=/tmp/clover' });
+  const gitCalls = [];
+  const deps = {
+    worktree: async () => '/tmp/wt',
+    git: async (_dir, ...args) => { gitCalls.push(args.join(' ')); return ''; },
+  };
+  const r = await runJob(cfg, { kind: 'publish', payload: { repo: 'clover', goal_id: 'g_0123456789ab' } }, deps);
+  assert.equal(r.ok, true);
+  assert.equal(r.result.branch, 'office/g_0123456789ab');
+  assert.equal(r.result.pushed, true);
+  assert.equal(r.result.pr_url, 'https://github.com/aa7230-max/-/pull/new/office/g_0123456789ab');
+  assert.ok(gitCalls.some((c) => c.startsWith('push')), 'push를 부른다');
+
+  const depsFail = {
+    worktree: async () => '/tmp/wt',
+    git: async () => { throw new Error('remote 없음'); },
+  };
+  const r2 = await runJob(cfg, { kind: 'publish', payload: { repo: 'clover', goal_id: 'g_0123456789ab' } }, depsFail);
+  assert.equal(r2.ok, false);
+  assert.match(r2.error, /push 실패/);
+});
+
+test('토큰 예산에 cache_read가 포함된다 (메모리 저장소)', async () => {
+  const { MemoryStore } = await import('../lib/store-memory.js');
+  const s = new MemoryStore();
+  await s.addLedger({ goal_id: 'g1', card_id: 'c1', kind: 'dev', model: 'haiku', input_tokens: 100, output_tokens: 50, cache_write: 10, cache_read: 9000, cost_usd: 0, duration_ms: 0 });
+  assert.equal(await s.cardTokens('c1'), 9160);
+  assert.equal(await s.kindTokensSince('dev', 0), 9160);
+});
+
 test('매뉴얼은 역할 지시문 뒤에 붙고, 비서 일은 도구 없이 저장소 없이 돈다', async () => {
   const args = claudeArgs('dev', 'sonnet', '① 안전 규칙\n- x');
   assert.match(args[args.indexOf('--append-system-prompt') + 1], /개발 직원[\s\S]*① 안전 규칙/);

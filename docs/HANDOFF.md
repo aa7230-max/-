@@ -41,3 +41,45 @@
 - 확인: `npm test` 20개 통과(메모리 저장소 + 실제 D1(Miniflare) + 워커 라우트 + 브릿지). `wrangler dev` 로 화면을 띄워 PIN 설정 → 목표 → 가짜 브릿지로 기획·개발·시험까지 돌려 확인.
 - 아직 안 한 것: 맥에서 실제 `claude` CLI 로 돌려 보기(클라우드 환경에는 CLI 가 없음). 특히 `--allowedTools` `--disallowedTools` `--permission-mode` `--append-system-prompt` 옵션이 설치된 버전에서 그대로 먹는지 확인 필요. Cloudflare 배포는 하지 않음(승인 대기).
 - 남은 일: 실제 작은 일로 "한 번에 통째로" 대 "카드로 쪼개서" 토큰 비교, 파일 요약 캐시, 여러 직원 동시 작업, 브랜치 push·PR 버튼.
+
+### 2026-12-10 — 백엔드 개선: JSON 파싱 강화·간결 MD 서류·발행·토큰 예산·설정 API (백엔드 담당)
+- 한 일 (버전 0.3.0 유지, 커밋·푸시 안 함 — 워킹트리 변경만):
+  - `lib/prompts.js`: `extractJson()` 강화 — ```json 울타리 제거, 문자열·이스케이프를 고려한 중괄호 균형 스캔으로 JSON 범위 찾기, trailing comma(`, }`/` , ]`) 복구, 실패 시 원인을 담은 에러("JSON 파싱 실패: …"). `extractJsonSafe()` 래퍼 추가(성공 `{ok:true,value}` / 실패 `{ok:false,error}`, 던지지 않음). SYSTEM 프롬프트 plan/record/review에 간결 지시 추가 — plan: 긴 문장 금지, note 1~2문장; review: 장황한 설명 금지; record: "답은 간결한 MD만, 표·箇条書き·짧은 문장 위주, 장황한 문장 금지, summary 500자 이내".
+  - `lib/docs-md.js` (신규): 간결 MD 템플릿 — `planSummaryMd`(기획 요약), `devHandoverMd`(개발 인계 메모), `testResultMd`(시험 결과), `reviewVerdictMd`(검수 판정), `ceoReportMd`(대표석 보고서: 표 한 장 + 결정 사항 3줄 이내, 전체 500자 상한), `handoverDocMd`(파일 목록 + 변경점 + 남은 일만), `meetingNotesMd`(회의록). 길이 상한은 `capText()`로 코드에서 강제(초과 시 자르고 "…(이하 생략)"). 브릿지 plan 결과에 `summary_md`, dev 결과에 `handover_md`, record 결과에 `report_md`를 함께 붙인다(0토큰, 모델을 부르지 않음). record 결과 필드도 브릿지에서 상한을 강제한다(summary 500자, changed 800자, how_to_check 1200자, manual_ok 400자).
+  - `bridge/office-bridge.mjs`: dev 단계에서 Claude 실패(isError) 시 git add/commit을 하지 않고 실패를 그대로 반환(성공 시에만 커밋). plan/review/chat/lesson/tidy에서 JSON 파싱 실패 시 크래시가 아니라 `{ok:false, error:"JSON 파싱 실패: …", usage}` 구조화된 실패 반환. publish 일 처리 추가: worktree 브랜치 `office/<goal>`를 `git push -u origin` 하고 PR 생성 URL `https://github.com/aa7230-max/-/pull/new/office/<goal>`을 결과로 반환. gh CLI는 쓰지 않음(push + 링크까지만).
+  - `worker/index.js`: `POST /api/goals/:id/publish` 라우트 — 대표석에서 발행하면 publish 일을 줄 세우고 브릿지가 push한다. 설정 API: `GET /api/settings` → `{base_url, links:[{id,title,url}]}`, `POST /api/settings`(로그인 세션 인증 필요)로 저장. URL 검증: `https?://` 또는 `/`로 시작하는 상대경로만 허용(`//`·`javascript:` 등 거부). 기본값: base_url `https://nnd-office.seacat.workers.dev`, links [NND 오피스 `/`, 쇼케이스 `/showcase.html`, 시뮬레이션실 `/lab.html`, GitHub 저장소 `https://github.com/aa7230-max/-`, 개인 쇼케이스 `https://muse.ai/s/...`]. `/api/state` 응답에 `settings:{base_url,links}` 포함. 상대 URL은 base_url 기준으로 동작한다(화면에서 `new URL(url, base_url)`로 합친다). 영속화는 기존 settings KV 키(`settings`)에 JSON으로 저장 — settings 표가 이미 있어 `store-memory.js`·`store-d1.js`·`schema.sql` 변경 불필요.
+  - 토큰 예산 일원화(cache_read 포함): `lib/store-memory.js`의 BILLABLE을 `input+output+cache_write+cache_read`로, `worker/store-d1.js`의 `cardTokens`·`kindTokensSince` 합계 쿼리를 `SUM(input_tokens+output_tokens+cache_write+cache_read)`로 맞춤. 장부 표시 문구와 `public/app.js`의 `cardSpent`는 건드리지 않음(UI 담당). `test/d1.test.mjs`의 cardTokens 기대값 600 → 9600으로 수정(개발 500+50+9000 + 검수 50).
+- 확인: `node --test test/*.test.mjs` — 57개 중 56개 통과, 1개 스킵(D1 테스트, 이 환경에 miniflare 미설치로 기준과 동일하게 스킵 — D1 쪽 cache_read 쿼리 변경은 실제 D1 실행으로 검증되지 않음). 새로 추가한 테스트: `test/prompts.test.mjs`(울타리·균형 스캔·trailing comma·Safe 래퍼·프롬프트 문구), `test/docs-md.test.mjs`(500자 상한·표·결정 3줄), `test/settings.test.mjs`(기본값·URL 검증·state 포함·publish 라우트), `test/bridge.test.mjs`(dev 실패 시 커밋 금지·성공 시 커밋·JSON 파싱 실패 구조화·publish push+PR URL·cache_read 예산).
+- 수동 발행 명령 (gh CLI 없이, 맥에서 브릿지 worktree 기준):
+  ```
+  cd <worktree 경로: ~/.claude-office-worktrees/<repo>-<goalId> 또는 저장소>
+  git push -u origin office/<goalId>
+  # PR 만들기: https://github.com/aa7230-max/-/pull/new/office/<goalId> 를 브라우저에서 연다
+  ```
+  주의: 원격(remote origin)이 `https://github.com/aa7230-max/-` 저장소를 가리켜야 한다. 브릿지 publish 일은 이 push까지만 하고 PR 생성은 사람이 링크에서 누른다.
+- 남은 일: D1이 있는 환경에서 `test/d1.test.mjs`를 실제로 돌려 cache_read 포함 합계 확인, 대표석 화면에 발행 버튼·설정 링크 모음 연결(UI 담당), record `report_md`를 대표석 화면에 표시(UI 담당).
+
+### 2026-12-10 — 에이전트식 운영·전달 보장·10가지 추가 개선 (Muse 직접)
+- 한 일 (버전 0.3.0 유지, 커밋·푸시 안 함 — 로컬 `nnd-improvements` 브랜치):
+  - 에이전트식 운영: `lib/autonomy.js` (신규, 스스로 할 일 vs 대표 승인 필요한 일 분류 + 프롬프트용 `AUTONOMY_TEXT`), `lib/providers.js` (신규, 제공자 등록부 — 오늘 배선된 것은 claude-cli 하나뿐, 나머지는 연결 대기; 무료 우선·유료 자동 전환 안 함), `lib/meeting.js` (신규, 데일리 스탠드업 — 안건은 파이프라인에서 모델 없이 모으고, 회의는 소통방 chat 한 판(haiku 1번), 회의록은 `meetingNotesMd`로 MD 자동 생성, 결정 사항은 아이디어 칠판에; 하루 1번, 오전 8~10시·한가할 때 자동 소집). 프롬프트 plan/dev/review/chat에 자율 규칙을 붙이고, chat에 스탠드업 안건·decisions(3줄 이내)를 넣었다. 워커 라우트 `POST /api/meeting/standup`, `GET /api/meeting/latest`, `/api/state`에 `standup` 포함. 설계 문서 `docs/AGENT-MODE.md`.
+  - 결과물 전달 보장: `lib/delivery.js` (신규) — 기록 단계가 끝나면 전달 manifest(브랜치·확인 방법·요약·미리보기 주소)를 붙이고, 빠진 게 있으면 대표석에 "⚠️ 전달 빠짐"으로 알린다. `/api/state`에 `delivery` 포함, 대표석에 전달 박스 표시. 무거운 일 인계 `POST /api/goals/:id/handoff` — Pickle은 카드 한 장(`[Pickle 인계]`, opus)으로 바로 인계. **Claude Code는 오늘 저녁까지 토큰을 기다려야 해서 보류**: 인계하면 카드를 만들지 않고 저녁 복귀 후 할 일 목록(`handoff:deferred` 설정)에 적어 둔다. 대표석에 "Claude Code 인계 (오늘 저녁 이후)" 버튼을 두고 이유를 안내한다.
+  - 토큰 절약 시스템화: `docs/TOKEN-RULES.md` — 단계별 출력 길이 상한표, 짧은 프롬프트·캐시 규칙, 폴링·자동 회의 상한, 작업 단위 작게 쪼개기. 화면 폴링은 할 일 없을 때 10초로 늦춘다 (`public/app.js` isIdle).
+  - 10가지 추가 개선 (배포 화면 기준 + 로컬 코드 기준):
+    1. 대기 원인 표시 — 보드 위에 대기·진행·완료 수 + 막힌 카드 최대 3건의 이유.
+    2. 검수 대기 처리 — 검수 단계 카드에 [🔍 검수 다시 요청] (`POST /api/cards/:id/requeue-review`, 처리 중이면 거부).
+    3. 대표 승인 1건 동선 — 다음 할 일 카드가 승인 대기를 최우선으로 올린다 (이미 있던 구조 확인·유지).
+    4. 커넥터 승인 대기 — 설정 화면에 Notion·Airtable·Gmail 승인/거절 큐 (설정 API에 `connectors` 확장, 전체 교체 저장이라 links만 보내면 커넥터가 기본값으로 돌아가지 않게 `saveSettings`를 전체 객체로 바꿈).
+    5. 시뮬레이션 수치 구분 — 진행표 위에 "오늘 현황 (실측 · 지금 기준)"을 실제 카드 수로만 표시. 생각 %는 "추정치" 문구를 유지.
+    6. 모바일 가독성 — 720px 이하: 한 열 레이아웃, 탭 타깃 2.6rem 이상, 보드 한 열, 상단 바깥 링크 숨김.
+    7. 알림/소리 설정 정리 — 설정 화면에 소리·브라우저 알림·조용한 시간(기본 22:00-07:00). 결과 도착 시 소리(WebAudio, 첫 클릭 이후에만)·브라우저 알림, 조용한 시간에는 소리만 쉰다.
+    8. 프로젝트 전환 — 일 맡기기 폼에 프로젝트 8개 선택 (CLOVER→clover, GRUM HOME→grum-home, SWORD WORLD→Sward_world만 연결, 나머지 5개는 "저장소 미연결" 표시).
+    9. 매뉴얼 접근성 — 매뉴얼 검색 입력(새로고침 뒤에도 유지) + 일 맡기기 폼에 매뉴얼 바로가기 버튼.
+    10. 빈 상태 안내 — 카드가 없을 때 빈 박스 + 첫 작업 제안 3개(누르면 요청 칸에 채워짐).
+  - 토큰 예산 표시 일원화 마무리: `public/app.js`의 `cardSpent`와 상단·목표별 토큰 합계에도 cache_read를 포함 (서버 BILLABLE과 같은 기준).
+- 확인: `node --test test/*.test.mjs` — (아래 최종 실행 결과 참조). 새로 추가한 테스트: `test/autonomy.test.mjs`, `test/providers.test.mjs`, `test/meeting-delivery.test.mjs` (스탠드업 안건·하루 1번·회의록·결정 중복 방지·전달 manifest·Pickle 즉시 인계/Claude Code 보류).
+- 남은 일 / 주의:
+  - **배포된 앱과 로컬 코드가 다르다.** 배포판(NND · MULTI AI OFFICE, 하단 메뉴 9개, 직원 6명 Pickle/Claude/GPT/Gemini/AI Studio/구름, 프로젝트 8개, 스튜디오·AI 연결 화면)은 로컬 `aa7230-max/-` v0.3 코드(상단 탭 4개, 직원 7명 Muse 포함)와 다른 갈래다. 이번 개선은 로컬 코드 기준이며, 배포본에 반영하려면 배포 코드와의 동기화가 필요하다. 배포 코드베이스 위치는 미확인.
+  - D1이 있는 환경에서 `test/d1.test.mjs`를 실제로 돌려 cache_read 포함 합계 확인 (이 환경은 miniflare 미설치로 스킵).
+  - 맥에서 실제 `claude` CLI로 한 바퀴 돌려보기 (옵션 이름 확인) — 여전히 미검증.
+  - 스탠드업 자동 소집은 브릿지가 켜져 있을 때만 일어난다. 브릿지가 꺼져 있으면 수동 [☀️ 스탠드업] 버튼으로 소집한다.
+  - Claude Code 저녁 복귀 후 할 일: `handoff:deferred` 목록에 쌓인 인계(있으면)를 카드로 만들어 인계하고, 무거운 디테일 작업을 Claude Code에게 넘기는 흐름을 다시 켠다.

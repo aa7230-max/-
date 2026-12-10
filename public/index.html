@@ -58,10 +58,15 @@
         </div>
       </div>
       <h1>🏢 클로드 오피스</h1>
+      <nav class="ext-links" aria-label="바깥 화면">
+        <a href="/showcase.html" target="_blank" rel="noopener">쇼케이스 ↗</a>
+        <a href="/lab.html" target="_blank" rel="noopener">시뮬레이션실 ↗</a>
+      </nav>
       <nav class="tabs" role="tablist" aria-label="화면">
         <button role="tab" data-tab="office" aria-selected="true">사무실</button>
         <button role="tab" data-tab="manual" aria-selected="false">매뉴얼 <span id="manual-dot" class="dot hidden" aria-label="확인할 것 있음"></span></button>
         <button role="tab" data-tab="company" aria-selected="false">회사</button>
+        <button role="tab" data-tab="settings" aria-selected="false">설정</button>
       </nav>
       <div id="bridge" class="pill" aria-live="polite">맥 브릿지 확인 중…</div>
       <div id="totals" class="totals"></div>
@@ -70,90 +75,124 @@
 
     <div id="sync-banner" class="sync-banner hidden" role="status"><span id="sync-banner-text"></span> <button id="sync-banner-off" class="mini ghost">업데이트 모드 끝내기</button></div>
 
-    <!-- ── 사무실 ── -->
+    <!-- ── 사무실: 4단계 흐름 (일 맡기기 → 진행 보기 → 일 처리 → 결과 받기) ── -->
     <section id="tab-office" class="tab-page">
-      <div class="office-grid">
+      <div id="next-action" class="card-box next-action" aria-live="polite"></div>
+
+      <nav class="flow-nav" aria-label="업무 흐름">
+        <a href="#step-1">① 일 맡기기</a>
+        <a href="#step-2">② 진행 보기</a>
+        <a href="#step-3">③ 일 처리</a>
+        <a href="#step-4">④ 결과 받기</a>
+        <details class="more"><summary>더보기</summary>
+          <div class="row">
+            <button type="button" class="mini ghost" data-tab-link="manual">📒 매뉴얼</button>
+            <button type="button" class="mini ghost" data-tab-link="company">👥 회사</button>
+            <button type="button" class="mini ghost" data-tab-link="settings">⚙️ 설정</button>
+            <a href="/showcase.html" target="_blank" rel="noopener">쇼케이스 ↗</a>
+            <a href="/lab.html" target="_blank" rel="noopener">시뮬레이션실 ↗</a>
+          </div>
+        </details>
+      </nav>
+
+      <!-- ① 일 맡기기 -->
+      <section id="step-1" class="flow-step" aria-labelledby="step-1-h">
+        <h2 id="step-1-h" class="step-head"><span class="step-num">①</span> 일 맡기기 <small class="hint">새 업무 접수 — 한 줄이면 돼요</small></h2>
+        <form id="goal-form" class="card-box">
+          <textarea id="goal-title" rows="3" required maxlength="500" aria-label="하고 싶은 일" placeholder="예: 할 일을 다 체크하면 칭찬 한마디 보여 줘"></textarea>
+          <div class="row">
+            <select id="project-pick" aria-label="프로젝트">
+              <option value="">프로젝트 선택 (선택 사항)</option>
+            </select>
+            <input id="goal-repo" list="repo-list" required pattern="[A-Za-z0-9._\-]{1,64}" aria-label="저장소" placeholder="저장소 (예: clover)">
+            <datalist id="repo-list"></datalist>
+            <button type="submit">기획에 맡기기</button>
+          </div>
+          <p id="project-hint" class="hint"></p>
+          <details class="hint"><summary>카드 하나 토큰 예산</summary><input id="goal-budget" type="number" min="10000" step="10000" value="200000" aria-label="카드 하나 토큰 예산"></details>
+          <p class="hint">📒 <button type="button" class="mini ghost" data-tab-link="manual">매뉴얼에서 일하는 법 확인하기</button></p>
+          <p id="goal-msg" class="msg" role="alert"></p>
+        </form>
+        <div class="card-box goal-bar">
+          <label class="hint" for="goal-pick">목표</label>
+          <select id="goal-pick"></select>
+          <div id="goal-head" class="goal-head"></div>
+        </div>
+      </section>
+
+      <!-- ② 진행 보기 -->
+      <section id="step-2" class="flow-step" aria-labelledby="step-2-h">
+        <h2 id="step-2-h" class="step-head"><span class="step-num">②</span> 진행 보기 <small class="hint">지금 뭐가 어디까지 왔는지</small></h2>
         <div class="card-box office-box">
           <canvas id="office" aria-label="사무실: 직원들이 지금 하는 일"></canvas>
           <ul id="staff" class="staff" aria-label="직원 상태"></ul>
         </div>
+        <div class="card-box">
+          <h2>📊 실시간 진행표 <small class="hint">4단계 큰 흐름으로 묶어서 보여요 · 생각 %는 추정치</small></h2>
+          <p id="today-strip" class="today-strip" aria-live="polite"></p>
+          <div class="table-wrap"><table class="pipeline">
+            <thead><tr><th>요청</th><th>단계</th><th>지금 카드</th><th>누가 무엇을</th><th>진척</th></tr></thead>
+            <tbody id="pipeline"></tbody>
+          </table></div>
+        </div>
+      </section>
 
-        <aside class="desk-col">
-          <form id="goal-form" class="card-box">
-            <h2>요청 한 줄</h2>
-            <textarea id="goal-title" rows="2" required maxlength="500" aria-label="하고 싶은 일" placeholder="예: 할 일을 다 체크하면 칭찬 한마디 보여 줘"></textarea>
-            <div class="row">
-              <input id="goal-repo" list="repo-list" required pattern="[A-Za-z0-9._\-]{1,64}" aria-label="저장소" placeholder="저장소 (예: clover)">
-              <datalist id="repo-list"></datalist>
-              <button type="submit">기획에 맡기기</button>
-            </div>
-            <details class="hint"><summary>카드 하나 토큰 예산</summary><input id="goal-budget" type="number" min="10000" step="10000" value="200000" aria-label="카드 하나 토큰 예산"></details>
-            <p id="goal-msg" class="msg" role="alert"></p>
+      <!-- ③ 일 처리 -->
+      <section id="step-3" class="flow-step" aria-labelledby="step-3-h">
+        <h2 id="step-3-h" class="step-head"><span class="step-num">③</span> 일 처리 <small class="hint">담당 직원과 카드 상태</small></h2>
+        <div class="card-box">
+          <h2>📡 지금 누가 뭐 하나 <small class="hint">1초마다 새로 그려요 · 생각 %는 추정치</small></h2>
+          <div class="table-wrap"><table class="pipeline who-table">
+            <thead><tr><th>직원</th><th>상태</th><th>하는 일</th><th>생각</th><th>흐른 시간</th></tr></thead>
+            <tbody id="who"></tbody>
+          </table></div>
+        </div>
+        <div class="card-box">
+          <h2>작업 카드</h2>
+          <div id="board" class="board"></div>
+        </div>
+      </section>
+
+      <!-- ④ 결과 받기 -->
+      <section id="step-4" class="flow-step" aria-labelledby="step-4-h">
+        <h2 id="step-4-h" class="step-head"><span class="step-num">④</span> 결과 받기 <small class="hint">대표 보고 · 결과 확인</small></h2>
+        <div id="ceo" class="card-box ceo-box" aria-live="polite"></div>
+      </section>
+
+      <!-- 그 외: 소통방·아이디어·메모·장부 -->
+      <section class="flow-step" aria-label="소통방과 기록">
+        <div class="card-box lounge-box">
+          <h2>💬 직원 소통방 <small id="chat-budget" class="hint"></small></h2>
+          <ol id="chat" class="lounge" aria-live="polite" aria-label="소통방 대화"></ol>
+          <form id="chat-form" class="row">
+            <input id="chat-text" maxlength="1000" autocomplete="off" aria-label="직원들에게 한마디" placeholder="한마디, 또는 &quot;앞으로 ~해 줘&quot;">
+            <button type="submit">보내기</button>
           </form>
-
-          <div id="ceo" class="card-box ceo-box" aria-live="polite"></div>
-
-          <div class="card-box lounge-box">
-            <h2>💬 직원 소통방 <small id="chat-budget" class="hint"></small></h2>
-            <ol id="chat" class="lounge" aria-live="polite" aria-label="소통방 대화"></ol>
-            <form id="chat-form" class="row">
-              <input id="chat-text" maxlength="1000" autocomplete="off" aria-label="직원들에게 한마디" placeholder="한마디, 또는 &quot;앞으로 ~해 줘&quot;">
-              <button type="submit">보내기</button>
-            </form>
-            <div class="row"><button type="button" id="chat-meet">🧠 아이디어 회의</button><button type="button" id="chat-idle" class="ghost">직원끼리 수다</button>
-              <label class="check"><input type="checkbox" id="chat-auto"> 20분마다 아이디어 회의</label></div>
-            <p id="chat-msg" class="msg" role="alert"></p>
-            <p class="hint">한 판 = Haiku 1번에 직원 3~5명이 말해요. 맥이 켜져 있고 한가할 때만 자동 회의(한국 시간 8시~자정, 하루 상한 안). "앞으로 ~"는 비서가 매뉴얼로 정리해요.</p>
-          </div>
-
+          <div class="row"><button type="button" id="chat-meet">🧠 아이디어 회의</button><button type="button" id="chat-standup" class="ghost">☀️ 스탠드업</button><button type="button" id="chat-idle" class="ghost">직원끼리 수다</button>
+            <label class="check"><input type="checkbox" id="chat-auto"> 20분마다 아이디어 회의</label></div>
+          <div id="standup-box" class="standup-box"></div>
+          <p id="chat-msg" class="msg" role="alert"></p>
+          <p class="hint">한 판 = Haiku 1번에 직원 3~5명이 말해요. 맥이 켜져 있고 한가할 때만 자동 회의(한국 시간 8시~자정, 하루 상한 안). "앞으로 ~"는 비서가 매뉴얼로 정리해요.</p>
+        </div>
+        <div class="card-box">
+          <h2>💡 아이디어 보드</h2>
+          <ul id="ideas" class="ideas" aria-label="회의에서 나온 아이디어"></ul>
+        </div>
+        <div class="split">
           <div class="card-box">
-            <h2>💡 아이디어 보드</h2>
-            <ul id="ideas" class="ideas" aria-label="회의에서 나온 아이디어"></ul>
+            <h2>인계 메모</h2>
+            <ol id="notes" class="notes"></ol>
           </div>
-        </aside>
-      </div>
-
-      <div class="card-box">
-        <h2>📊 실시간 진행표 <small class="hint">어디서 어디로 가는지 · 생각 %는 보통 걸리는 시간으로 낸 추정치</small></h2>
-        <div class="table-wrap"><table class="pipeline">
-          <thead><tr><th>요청</th><th>단계</th><th>지금 카드</th><th>누가 무엇을</th><th>진척</th></tr></thead>
-          <tbody id="pipeline"></tbody>
-        </table></div>
-      </div>
-
-      <div class="card-box">
-        <h2>📡 지금 누가 뭐 하나 <small class="hint">1초마다 새로 그려요 · 생각 %는 추정치</small></h2>
-        <div class="table-wrap"><table class="pipeline who-table">
-          <thead><tr><th>직원</th><th>상태</th><th>하는 일</th><th>생각</th><th>흐른 시간</th></tr></thead>
-          <tbody id="who"></tbody>
-        </table></div>
-      </div>
-
-      <div class="card-box goal-bar">
-        <label class="hint" for="goal-pick">목표</label>
-        <select id="goal-pick"></select>
-        <div id="goal-head" class="goal-head"></div>
-      </div>
-
-      <div class="card-box">
-        <h2>작업 카드</h2>
-        <div id="board" class="board"></div>
-      </div>
-
-      <div class="split">
-        <div class="card-box">
-          <h2>인계 메모</h2>
-          <ol id="notes" class="notes"></ol>
+          <div class="card-box">
+            <h2>토큰 장부</h2>
+            <table class="ledger">
+              <thead><tr><th>카드</th><th>일</th><th>모델</th><th>입력</th><th>출력</th><th>캐시 저장</th><th>캐시 재사용</th></tr></thead>
+              <tbody id="ledger"></tbody>
+            </table>
+            <p class="hint">입력+출력+캐시 저장이 예산에 잡히고, 캐시 재사용은 따로 보여 줘요. 숫자는 Claude Code가 돌려준 실제 값이에요.</p>
+          </div>
         </div>
-        <div class="card-box">
-          <h2>토큰 장부</h2>
-          <table class="ledger">
-            <thead><tr><th>카드</th><th>일</th><th>모델</th><th>입력</th><th>출력</th><th>캐시 저장</th><th>캐시 재사용</th></tr></thead>
-            <tbody id="ledger"></tbody>
-          </table>
-          <p class="hint">입력+출력+캐시 저장이 예산에 잡히고, 캐시 재사용은 따로 보여 줘요. 숫자는 Claude Code가 돌려준 실제 값이에요.</p>
-        </div>
-      </div>
+      </section>
     </section>
 
     <!-- ── 매뉴얼 ── -->
@@ -164,6 +203,7 @@
           <button id="tidy" class="ghost">정리하기</button>
         </div>
         <p class="hint">직원은 일을 받을 때마다 세 층을 받아요. [다시]를 누르며 적은 이유와 휴게실에서 "앞으로 ~해"라고 한 말이 여기 쌓여요. ★는 두 번 이상 말한 것이에요.</p>
+        <p><input id="manual-search" type="search" maxlength="100" placeholder="매뉴얼 검색 (예: 아이, 광고)" aria-label="매뉴얼 검색"></p>
         <p id="tidy-remind" class="remind hidden">📋 비서: 일주일 넘게 정리를 안 했어요. 가끔 [정리하기]를 눌러 주세요.</p>
         <div id="conflicts"></div>
         <div id="tidy-list"></div>
@@ -176,8 +216,47 @@
       <div class="card-box">
         <h2>👥 직원</h2>
         <p class="hint">직원을 늘리면 빨라지지만 구독 사용량도 빨리 줄어요. 지금은 한 번에 한 명씩 일해요.</p>
+        <div id="live-board" class="live-board" aria-live="polite"></div>
         <p id="proposal" class="remind hidden"></p>
         <div id="company" class="company"></div>
+      </div>
+    </section>
+    <!-- ── 설정 ── -->
+    <section id="tab-settings" class="tab-page hidden">
+      <div class="card-box">
+        <h2>⚙️ 설정</h2>
+        <form id="settings-form">
+          <label>서버 기준 URL <input id="settings-base" type="url" inputmode="url" placeholder="예: https://nnd-office.seacat.workers.dev" aria-label="서버 기준 URL"></label>
+          <p id="settings-base-hint" class="hint"></p>
+          <button type="submit">저장</button>
+        </form>
+        <p id="settings-msg" class="msg" role="alert"></p>
+        <p id="settings-note" class="hint"></p>
+      </div>
+      <div class="card-box">
+        <h2>🔌 커넥터 승인</h2>
+        <p class="hint">AI가 제안한 연결이에요. 승인하면 오피스에 연결되고, 거절하면 목록에서 빠져요.</p>
+        <ul id="connectors-list" class="links"></ul>
+      </div>
+      <div class="card-box">
+        <h2>🔔 알림</h2>
+        <form id="notify-form" class="row">
+          <label class="check"><input type="checkbox" id="notify-sound"> 결과 도착 시 소리</label>
+          <label class="check"><input type="checkbox" id="notify-browser"> 브라우저 알림</label>
+          <label>조용한 시간 <input id="notify-quiet" type="text" inputmode="numeric" maxlength="11" placeholder="22:00-07:00" aria-label="조용한 시간"></label>
+          <button type="submit">알림 저장</button>
+        </form>
+        <p id="notify-msg" class="msg" role="alert"></p>
+      </div>
+      <div class="card-box">
+        <h2>🔗 링크 모음</h2>
+        <p class="hint">자주 가는 곳을 모아 두세요. 상대 주소(/showcase.html 같은)는 위 서버 기준 URL을 기준으로 열려요.</p>
+        <ul id="links-list" class="links"></ul>
+        <form id="link-form" class="row">
+          <input id="link-title" maxlength="80" placeholder="제목" aria-label="링크 제목" required>
+          <input id="link-url" maxlength="500" placeholder="https://… 또는 /showcase.html" aria-label="링크 주소" required>
+          <button type="submit">링크 추가</button>
+        </form>
       </div>
     </section>
   </main>

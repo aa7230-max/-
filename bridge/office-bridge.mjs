@@ -26,7 +26,8 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { SYSTEM, planPrompt, devPrompt, reviewPrompt, recordPrompt, lessonPrompt, tidyPrompt, chatPrompt, extractJson } from '../lib/prompts.js';
+import { SYSTEM, planPrompt, devPrompt, reviewPrompt, recordPrompt, lessonPrompt, tidyPrompt, chatPrompt, extractJsonSafe } from '../lib/prompts.js';
+import { capText, ceoReportMd, devHandoverMd, planSummaryMd } from '../lib/docs-md.js';
 
 const execFileP = promisify(execFile);
 
@@ -161,18 +162,22 @@ export async function runJob(cfg, job, deps = { runClaude, git, repoMap, worktre
     const map = await deps.repoMap(repoPath);
     const r = await deps.runClaude(cfg, { kind: 'plan', model: job.model, prompt: planPrompt({ goal: p.goal, repoMap: map }), cwd: repoPath, manual: p.manual });
     if (r.isError) return { ok: false, error: r.text || r.subtype, usage: r.usage };
-    return { ok: true, result: extractJson(r.text), usage: r.usage };
+    const parsed = extractJsonSafe(r.text);
+    if (!parsed.ok) return { ok: false, error: `JSON 파싱 실패: ${parsed.error}`, usage: r.usage };
+    const value = parsed.value;
+    return { ok: true, result: { ...value, summary_md: planSummaryMd({ goal: p.goal, cards: value.cards || [], note: value.note || '' }) }, usage: r.usage };
   }
   if (job.kind === 'dev') {
     const dir = await deps.worktree(repoPath, p.repo, p.goal_id);
     const before = await deps.git(dir, 'rev-parse', 'HEAD');
     const r = await deps.runClaude(cfg, { kind: 'dev', model: job.model, prompt: devPrompt(p), cwd: dir, manual: p.manual });
+    // Claude가 실패했으면 커밋하지 않는다 (실패한 변경은 worktree에 그대로 두고, 다음 시도가 이어서 고친다)
+    if (r.isError) return { ok: false, error: r.text || r.subtype || '개발 실패', usage: r.usage };
     await deps.git(dir, 'add', '-A');
     const changed = await deps.git(dir, 'status', '--porcelain');
     if (changed) await deps.git(dir, 'commit', '-m', `office: 카드 ${p.card.seq} ${p.card.title}`);
     const after = await deps.git(dir, 'rev-parse', 'HEAD');
-    if (r.isError) return { ok: false, error: r.text || r.subtype || '개발 실패', usage: r.usage };
-    return { ok: true, result: { note: r.text, sha_before: before, sha_after: after }, usage: r.usage };
+    return { ok: true, result: { note: r.text, sha_before: before, sha_after: after, handover_md: devHandoverMd({ card: p.card, note: r.text, sha_before: before, sha_after: after }) }, usage: r.usage };
   }
   if (job.kind === 'test') {
     if (!cfg.allowShell) return { ok: true, result: { skipped: true, output: '명령 실행 꺼짐 (OFFICE_ALLOW_SHELL=1 일 때만)' } };
@@ -192,27 +197,54 @@ export async function runJob(cfg, job, deps = { runClaude, git, repoMap, worktre
     }
     const r = await deps.runClaude(cfg, { kind: 'review', model: job.model, prompt: reviewPrompt({ card: p.card, diff, test: p.test }), cwd: dir, manual: p.manual });
     if (r.isError) return { ok: false, error: r.text || r.subtype, usage: r.usage };
-    const v = extractJson(r.text);
+    const parsed = extractJsonSafe(r.text);
+    if (!parsed.ok) return { ok: false, error: `JSON 파싱 실패: ${parsed.error}`, usage: r.usage };
+    const v = parsed.value;
     return { ok: true, result: { pass: v.pass === true, reason: String(v.reason || '') }, usage: r.usage };
   }
   if (job.kind === 'chat') {
     const r = await deps.runClaude(cfg, { kind: 'chat', model: job.model, prompt: chatPrompt(p), cwd: os.homedir() });
     if (r.isError) return { ok: false, error: r.text || r.subtype, usage: r.usage };
-    return { ok: true, result: extractJson(r.text), usage: r.usage };
+    const parsed = extractJsonSafe(r.text);
+    if (!parsed.ok) return { ok: false, error: `JSON 파싱 실패: ${parsed.error}`, usage: r.usage };
+    return { ok: true, result: parsed.value, usage: r.usage };
   }
   if (job.kind === 'record') {
     const r = await deps.runClaude(cfg, { kind: 'record', model: job.model, prompt: recordPrompt(p), cwd: os.homedir(), manual: p.manual });
     if (r.isError) return { ok: false, error: r.text || r.subtype, usage: r.usage };
-    let rep = { summary: r.text };
-    try { rep = extractJson(r.text); } catch { /* 글 그대로 */ }
-    return { ok: true, result: rep, usage: r.usage };
+    const parsed = extractJsonSafe(r.text);
+    // JSON이 아니면 글 그대로 쓰되, 길이 상한(500자 등)을 강제한다
+    const rep = parsed.ok ? parsed.value : { summary: r.text };
+    const capped = {
+      summary: capText(rep.summary ?? '', 500),
+      changed: rep.changed ? capText(rep.changed, 800) : undefined,
+      how_to_check: rep.how_to_check ? capText(rep.how_to_check, 1200) : undefined,
+      manual_ok: rep.manual_ok ? capText(rep.manual_ok, 400) : undefined,
+    };
+    const out = { ...rep, ...capped };
+    out.report_md = ceoReportMd({ goal: p.goal || '', summary: out.summary || '', changed: out.changed || '', how_to_check: out.how_to_check || '', manual_ok: out.manual_ok || '', branch: `office/${p.goal_id || ''}` });
+    return { ok: true, result: out, usage: r.usage };
   }
   if (job.kind === 'lesson' || job.kind === 'tidy') {
     // 비서 일: 저장소를 보지 않고 도구도 없이 짧게 (Haiku)
     const prompt = { lesson: lessonPrompt, tidy: tidyPrompt }[job.kind](p);
     const r = await deps.runClaude(cfg, { kind: job.kind, model: job.model, prompt, cwd: os.homedir(), manual: p.manual });
     if (r.isError) return { ok: false, error: r.text || r.subtype, usage: r.usage };
-    return { ok: true, result: extractJson(r.text), usage: r.usage };
+    const parsed = extractJsonSafe(r.text);
+    if (!parsed.ok) return { ok: false, error: `JSON 파싱 실패: ${parsed.error}`, usage: r.usage };
+    return { ok: true, result: parsed.value, usage: r.usage };
+  }
+  if (job.kind === 'publish') {
+    // 작업 완료 후 GitHub 발행: 해당 worktree 브랜치 office/<goal>를 push하고 PR 생성 URL을 돌려준다.
+    // gh CLI가 맥에 없을 수 있으니 push + PR 링크 반환까지만 한다 (PR 생성 자체는 사람이 링크에서 누른다).
+    const dir = await deps.worktree(repoPath, p.repo, p.goal_id);
+    const branch = `office/${p.goal_id}`;
+    try {
+      await deps.git(dir, 'push', '-u', 'origin', branch);
+    } catch (e) {
+      return { ok: false, error: `push 실패: ${e.message || e}`, usage: {} };
+    }
+    return { ok: true, result: { branch, pushed: true, pr_url: `https://github.com/aa7230-max/-/pull/new/${branch}` }, usage: {} };
   }
   throw new Error(`모르는 일 종류: ${job.kind}`);
 }

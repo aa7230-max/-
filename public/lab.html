@@ -1,0 +1,87 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex, nofollow">
+  <title>시뮬레이션실 — 클로드 오피스</title>
+  <link rel="stylesheet" href="/styles.css">
+  <link rel="stylesheet" href="/lab.css">
+</head>
+<body>
+  <main class="lab">
+    <header class="top">
+      <h1>🧪 시뮬레이션실</h1>
+      <nav class="lab-nav" aria-label="오피스 이동">
+        <a href="/">← 오피스로 돌아가기</a>
+        <a href="/showcase.html">🏢 쇼케이스</a>
+      </nav>
+    </header>
+    <p class="lede">HTML/CSS/JS를 써서 바로 미리보기로 확인하는 실험실입니다.
+      미리보기는 샌드박스 안에서만 돌아가 오피스를 건드릴 수 없습니다.</p>
+
+    <div class="lab-grid">
+      <section class="lab-panel" aria-labelledby="editor-title">
+        <h2 id="editor-title">편집기</h2>
+        <div class="toolbar">
+          <label class="hint" for="template" style="margin:0">시작 템플릿</label>
+          <select id="template">
+            <option value="blank">빈 앱 셸</option>
+            <option value="landing">랜딩 페이지</option>
+            <option value="dashboard">대시보드</option>
+          </select>
+          <button type="button" id="load-template" class="ghost">템플릿 불러오기</button>
+          <span class="spacer"></span>
+          <button type="button" id="run">▶ 실행하기</button>
+        </div>
+        <label for="editor">전체 HTML 문서 (HTML + &lt;style&gt; + &lt;script&gt;)</label>
+        <textarea id="editor" spellcheck="false" aria-label="HTML 코드 편집기"></textarea>
+        <p id="lab-msg" class="msg" role="status"></p>
+
+        <h2 style="margin-top:1rem">💾 실험 저장</h2>
+        <p class="hint">이름을 붙여 이 브라우저(localStorage)에 저장합니다. 오피스 서버에는 저장되지 않습니다.</p>
+        <div class="save-row">
+          <input id="save-name" maxlength="80" placeholder="실험 이름 (예: 랜딩 v1)" aria-label="실험 이름">
+          <button type="button" id="save">저장</button>
+        </div>
+        <ul id="saves" class="saves" aria-label="저장한 실험 목록"></ul>
+      </section>
+
+      <section class="lab-panel" aria-labelledby="preview-title">
+        <h2 id="preview-title">미리보기</h2>
+        <div class="preview-wrap">
+          <!-- 샌드박스: allow-scripts만. allow-same-origin을 주지 않아
+               미리보기 코드는 오피스 문서·쿠키·localStorage에 닿지 못한다. -->
+          <iframe id="preview" title="미리보기" sandbox="allow-scripts" referrerpolicy="no-referrer"></iframe>
+        </div>
+        <p class="hint preview-note">미리보기는 오피스와 다른 출처(opaque origin)로 격리돼 실행됩니다.
+          [실행하기]를 눌러야 편집 내용이 반영됩니다.</p>
+
+        <div class="export-box card-box" style="margin-bottom:0">
+          <h2>📦 앱으로 내보내기</h2>
+          <p class="hint">미리보기가 괜찮으면 앱으로 만드는 경로입니다. 파일은 이 브라우저에서 직접 내려받습니다.</p>
+          <div class="appname-row">
+            <label for="app-name">앱 이름</label>
+            <input id="app-name" maxlength="60" value="NND Lab 앱" aria-label="앱 이름">
+          </div>
+          <div class="row">
+            <button type="button" id="export-html">단일 HTML 파일 받기</button>
+            <button type="button" id="export-pwa" class="ghost">PWA 파일 세트 받기</button>
+          </div>
+          <ol id="pwa-guide">
+            <li><b>단일 HTML</b>: 지금 편집기 내용을 그대로 <code>index.html</code> 하나로 받습니다. 브라우저로 열면 바로 실행됩니다.</li>
+            <li><b>PWA 파일 세트</b>: <code>index.html</code> + <code>manifest.webmanifest</code> + <code>sw.js</code> 3개 파일이 순서대로 내려받습니다.
+              한 폴더에 모아 <code>index.html</code> 안에 manifest 링크가 이미 들어 있는지 확인한 뒤, HTTPS(또는 localhost)로 서빙하면 브라우저에서 “홈 화면에 추가 / 앱 설치”가 뜹니다.
+              설치 배너 조건을 더 잘 만족하려면 192px·512px 아이콘을 폴더에 넣고 manifest의 <code>icons</code>에 추가하세요.</li>
+            <li><b>APK로 만들기</b>: 좋은 미리보기는 PWA로 설치해 쓰는 게 가장 가볍습니다.
+              스토어용 APK가 필요하면 예전 farm-game APK처럼 가벼운 WebView 셸로 이 HTML을 감싸면 됩니다.
+              (WebView 셸은 별도 안드로이드 프로젝트 작업입니다.)</li>
+          </ol>
+          <p id="export-msg" class="msg" role="status"></p>
+        </div>
+      </section>
+    </div>
+  </main>
+  <script src="/lab.js"></script>
+</body>
+</html>

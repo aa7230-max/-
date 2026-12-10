@@ -12,12 +12,13 @@ const STATUS = {
   recording: '보고서 쓰는 중', review: '👑 대표 확인 대기', done: '완료', rejected: '거절', stopped: '중단', failed: '실패',
 };
 const COLS = [['todo', '할 일'], ['dev', '개발'], ['test', '시험'], ['review', '검수'], ['done', '완료'], ['blocked', '막힘']];
-const WHO = { ceo: '👑 대표', planner: '🧭 토리(기획)', developer: '🛠️ 모모(개발)', reviewer: '🔍 루미(검수)', recorder: '✍️ 도담(기록)', secretary: '📋 하나(비서)', system: '⚙️ 오피스' };
+const WHO = { ceo: '👑 대표', planner: '🧭 토리(기획)', developer: '🛠️ 모모(개발)', tester: '🧪 테오(시험)', reviewer: '🔍 루미(검수)', recorder: '✍️ 도담(기록)', secretary: '📋 하나(비서)', muse: '✨ Muse(기획+개발)', system: '⚙️ 오피스' };
 const ROLE_KIND = { planner: 'plan', developer: 'dev', reviewer: 'review', recorder: 'record' };
 
 let state = null;
 let selected = localStorage.getItem('goal') || '';
 let prevStatus = {};
+let celebrate = null; // { role, until } — 완료·보고서 도착 시 직원이 기뻐하기
 let chatSeen = '';
 const SPEAK = ['plan', 'dev', 'test', 'review', 'record'];
 const revealed = new Set(); // 화면에 이미 보여 준 소통방 말
@@ -75,7 +76,14 @@ document.querySelector('.tabs').addEventListener('click', (e) => {
   const b = e.target.closest('[data-tab]');
   if (!b) return;
   document.querySelectorAll('.tabs [data-tab]').forEach((x) => x.setAttribute('aria-selected', String(x === b)));
-  for (const t of ['office', 'manual', 'company']) $(`tab-${t}`).classList.toggle('hidden', t !== b.dataset.tab);
+  for (const t of ['office', 'manual', 'company', 'settings']) $(`tab-${t}`).classList.toggle('hidden', t !== b.dataset.tab);
+});
+
+// 더보기(흐름 네비)에서 탭으로 가기
+document.addEventListener('click', (e) => {
+  const b = e.target.closest('[data-tab-link]');
+  if (!b) return;
+  document.querySelector(`.tabs [data-tab="${b.dataset.tabLink}"]`)?.click();
 });
 
 // ── 인터뷰 ──
@@ -104,6 +112,24 @@ $('goal-form').addEventListener('submit', async (e) => {
   } catch (err) { $('goal-msg').textContent = err.message; }
 });
 $('goal-repo').value = localStorage.getItem('repo') || '';
+// ── 프로젝트 전환 (배포 화면의 프로젝트 8개; 저장소가 확인된 것만 연결) ──
+const PROJECTS = [
+  { name: 'CLOVER (구름 앱)', repo: 'clover' },
+  { name: 'GRUM HOME (구름 홈)', repo: 'grum-home' },
+  { name: 'SWORD WORLD (소드 월드)', repo: 'Sward_world' },
+  { name: 'SOURCE LAB', repo: '' },
+  { name: 'VOICE ANATOMY STUDIO', repo: '' },
+  { name: 'INTERVAL RUNNER', repo: '' },
+  { name: 'SKYWORLD', repo: '' },
+  { name: 'LUMI', repo: '' },
+];
+$('project-pick').innerHTML = '<option value="">프로젝트 선택 (선택 사항)</option>' + PROJECTS.map((p, i) => `<option value="${i}">${esc(p.name)}${p.repo ? '' : ' · 저장소 미연결'}</option>`).join('');
+$('project-pick').addEventListener('change', (e) => {
+  const p = PROJECTS[Number(e.target.value)];
+  if (!p) { $('project-hint').textContent = ''; return; }
+  if (p.repo) { $('goal-repo').value = p.repo; $('project-hint').textContent = `${p.name} → 저장소 ${p.repo}`; }
+  else { $('goal-repo').value = ''; $('project-hint').textContent = `${p.name}은(는) 아직 저장소가 연결되지 않았어요. 저장소 이름을 직접 적어 주세요.`; $('goal-repo').focus(); }
+});
 $('goal-pick').addEventListener('change', () => { selected = $('goal-pick').value; localStorage.setItem('goal', selected); refresh(); });
 
 // ── 대표석 ──
@@ -118,6 +144,13 @@ $('ceo').addEventListener('click', async (e) => {
     return;
   }
   if (kind === 'allow' || kind === 'deny') { b.disabled = true; await act(`/api/cards/${b.dataset.card}/model`, { allow: kind === 'allow' }, msg); return; }
+  if (kind === 'handoff-pickle') {
+    b.disabled = true;
+    const reason = ($('ceo-reason') ? $('ceo-reason').value.trim() : '') || '무거운 디테일 수정이 필요합니다';
+    if (await act(`/api/goals/${g.id}/handoff`, { to: 'pickle', reason }, msg)) toast('Pickle에게 인계했어요. 카드 한 장으로 붙었어요.');
+    return;
+  }
+  if (kind === 'handoff-code') { toast('Claude Code는 오늘 저녁 토큰 복귀 후예요. 지금은 Pickle에게 인계하거나, 저녁 복귀 후 할 일 목록에 적어 두세요.'); return; }
   const reason = $('ceo-reason') ? $('ceo-reason').value.trim() : '';
   if (kind === 'redo' && !reason) { msg.textContent = '[다시]는 이유를 적어 주세요. 이유가 업무 매뉴얼로 쌓여요'; $('ceo-reason').focus(); return; }
   b.disabled = true;
@@ -156,6 +189,18 @@ function renderCeo() {
     parts.push(`<details><summary>내 원래 코드에 합치려면</summary><p class="hint">결과는 시험용 가지 <code>${esc(r.branch)}</code> 에만 있어요. 마음에 들면 아래 문장을 복사해 클로드 코드에 붙여 넣으세요.</p>
       <p id="merge-text" class="merge">${esc(r.branch)} 브랜치의 변경을 검토하고 main 에 합쳐 줘. 테스트가 통과하는지 먼저 확인해 줘.</p>
       <button data-ceo="copy" class="ghost">문장 복사</button></details>`);
+    // 결과물 전달 보장: 전달 manifest가 있으면 브랜치·미리보기·빠진 것을 보여준다
+    const d = state.delivery;
+    if (d) {
+      parts.push(`<div class="delivery"><b>📦 결과물 전달 ${d.delivered ? '완료' : '⚠️ 빠진 것 있음'}</b>
+        <p class="hint">브랜치 <code>${esc(d.branch)}</code>${d.preview_url ? ` · <a href="${esc(d.preview_url)}" target="_blank" rel="noopener">미리보기 열기 ↗</a>` : ''}</p>
+        ${d.missing.length ? `<p class="warn-text">⚠️ 전달 빠짐: ${esc(d.missing.join(' · '))} — 대표에게 가기 전에 채워 주세요.</p>` : '<p class="hint">브랜치·확인 방법·요약이 다 있어요.</p>'}</div>`);
+    }
+    // 무거운 일 인계: Pickle은 지금, Claude Code는 오늘 저녁 토큰 복귀 후
+    if (g.status === 'review') {
+      parts.push(`<div class="row"><button data-ceo="handoff-pickle" class="ghost">🔀 Pickle에게 무거운 작업 인계</button><button data-ceo="handoff-code" class="ghost" title="오늘 저녁 토큰 복귀 후">⏳ Claude Code 인계 (오늘 저녁 이후)</button></div>
+        <p class="hint">Muse는 빠른 초안·미리보기까지, 무거운 디테일은 Pickle이 이어받아요. Claude Code는 오늘 저녁 토큰이 돌아온 뒤에 인계할 수 있어요.</p>`);
+    }
   }
   if (['paused', 'stopped'].includes(g.status) && state.cards.length) parts.push('<div class="row"><button data-ceo="resume">다시 시작</button></div>');
   if (['planning', 'running', 'recording', 'asking'].includes(g.status)) parts.push('<div class="row"><button data-ceo="stop" class="ghost">그만</button></div>');
@@ -167,7 +212,7 @@ function renderCeo() {
 }
 
 // ── 직원 소통방 ──
-const CHAT_WHO = { ceo: '👑 대표', plan: WHO.planner, dev: WHO.developer, test: '🧪 테오(시험)', review: WHO.reviewer, record: WHO.recorder, secretary: WHO.secretary, system: WHO.system };
+const CHAT_WHO = { ceo: '👑 대표', plan: WHO.planner, dev: WHO.developer, test: '🧪 테오(시험)', review: WHO.reviewer, record: WHO.recorder, secretary: WHO.secretary, muse: WHO.muse, system: WHO.system };
 async function sendChat(text) {
   $('chat-msg').textContent = '';
   try {
@@ -190,6 +235,17 @@ $('chat-meet').addEventListener('click', async () => {
   $('chat-msg').textContent = '';
   try { await post('/api/chat/meeting', { topic }); scene.say('planner', '회의 테이블로 모여요! 🧠', 5000, true); refresh(); } catch (err) { $('chat-msg').textContent = err.message; }
 });
+$('chat-standup').addEventListener('click', async () => {
+  $('chat-msg').textContent = '';
+  try { const r = await post('/api/meeting/standup', {}); toast(r.queued ? '스탠드업을 소집했어요 ☀️' : (r.reason || '오늘 스탠드업은 이미 했어요')); refresh(); } catch (err) { $('chat-msg').textContent = err.message; }
+});
+function renderStandup() {
+  const box = $('standup-box');
+  const m = state.standup;
+  if (!m) { box.innerHTML = '<p class="hint">☀️ 스탠드업: 아직 오늘 회의록이 없어요. [스탠드업]을 누르면 막힌 일·승인 대기·진행 중인 일을 모아 회의하고 회의록을 남겨요. (하루 1번, 오전 8~10시에는 한가할 때 자동으로 소집돼요)</p>'; return; }
+  const when = new Date(m.at).toLocaleString('ko-KR', { month: 'numeric', day: 'numeric', hour: 'numeric', minute: '2-digit' });
+  box.innerHTML = `<details><summary>☀️ 오늘 스탠드업 회의록 <small class="hint">${esc(when)} · ${esc(m.topic || '')}</small></summary><pre class="pre">${esc(m.md || '')}</pre></details>`;
+}
 $('chat').addEventListener('click', async (e) => {
   const b = e.target.closest('button[data-pin]');
   if (!b) return;
@@ -279,7 +335,9 @@ function renderIdeas() {
 }
 
 // ── 실시간 진행표 ──
-const STAGE_NAMES = ['기획', '승인', '개발', '시험', '검수', '보고서', '대표 확인', '완료'];
+// 8단계(기획·승인·개발·시험·검수·보고서·대표 확인·완료)를 4단계 큰 흐름으로 묶어 보여준다
+const PHASES = ['기획', '개발', '시험·검수', '결과'];
+const phaseOf = (step) => (step <= 1 ? 0 : step === 2 ? 1 : step <= 4 ? 2 : 3);
 const TYPICAL = { plan: 90, dev: 240, test: 60, review: 45, record: 40, chat: 25, lesson: 20, tidy: 30 };
 function thinkPct(job) {
   if (!job || job.status !== 'claimed' || !job.claimed_at) return null;
@@ -287,8 +345,17 @@ function thinkPct(job) {
 }
 function renderPipeline() {
   const rows = state.pipeline || [];
+  // 오늘 현황(실측): 파이프라인의 실제 카드 수로만 계산한다. 생각 %는 추정치와 구분한다.
+  const done = rows.reduce((n, p) => n + (p.cardsDone || 0), 0);
+  const total = rows.reduce((n, p) => n + (p.cardsTotal || 0), 0);
+  const running = rows.filter((p) => ['running', 'asking', 'paused'].includes(p.status)).length;
+  const waiting = total - done;
+  $('today-strip').innerHTML = total
+    ? `오늘 현황 <b>(실측 · 지금 기준)</b>: 완료 카드 ${fmt(done)}장 · 진행 중 ${running}건 · 대기 ${waiting}장`
+    : '오늘 현황 <b>(실측)</b>: 아직 카드가 없어요. 위에서 일을 맡기면 숫자가 생겨요.';
   $('pipeline').innerHTML = rows.map((p) => {
-    const steps = STAGE_NAMES.map((n, i) => `<span class="step ${i < p.step ? 'past' : ''} ${i === p.step ? (p.stuck ? 'now stuck' : 'now') : ''}">${n}</span>`).join('<span class="arrow" aria-hidden="true">›</span>');
+    const ph = phaseOf(p.step);
+    const steps = PHASES.map((n, i) => `<span class="step ${i < ph ? 'past' : ''} ${i === ph ? (p.stuck ? 'now stuck' : 'now') : ''}">${n}</span>`).join('<span class="arrow" aria-hidden="true">›</span>');
     const think = thinkPct(p.job);
     const doing = p.ended ? `⏹ ${p.ended}` : p.stuck ? '⚠️ 막힘 — 대표석 확인' : p.job ? (p.job.status === 'claimed' ? `${p.owner} 생각 중 ${think}% (추정)` : `${p.owner} 차례 기다림`) : (p.stage === 'approve' || p.stage === 'ceo' ? '👑 대표님 차례' : p.stage === 'done' ? '✅ 끝' : `${p.owner}`);
     return `<tr data-goal="${esc(p.id)}" class="${state.goal && state.goal.id === p.id ? 'sel' : ''}">
@@ -302,13 +369,15 @@ function renderPipeline() {
 }
 // ── 지금 누가 뭐 하나 (1초마다) ──
 const KIND_WORK = { plan: '카드 나누기', dev: '코드 고치기', test: '테스트 돌리기', review: '바뀐 곳 검수', record: '보고서 쓰기', lesson: '매뉴얼 정리', tidy: '매뉴얼 정리' };
-const STAFF_CHAT = { planner: 'plan', developer: 'dev', tester: 'test', reviewer: 'review', recorder: 'record' };
+const STAFF_CHAT = { planner: 'plan', developer: 'dev', tester: 'test', reviewer: 'review', recorder: 'record', muse: 'plan' };
 function ago(ms) { const s = Math.max(0, Math.round(ms / 1000)); return s < 60 ? `${s}초` : `${Math.floor(s / 60)}분 ${s % 60}초`; }
 function renderWho() {
   if (!state) return;
   const chatJob = state.active.find((j) => j.kind === 'chat');
   $('who').innerHTML = STAFF.map((st) => {
-    const j = state.active.find((x) => x.kind !== 'chat' && st.kinds.includes(x.kind));
+    const j = st.role === 'muse'
+      ? state.active.find((x) => x.kind !== 'chat' && ['plan', 'dev'].includes(x.kind))
+      : state.active.find((x) => x.kind !== 'chat' && st.kinds.includes(x.kind));
     const meet = chatJob && STAFF_CHAT[st.role];
     let status = '😌 쉬는 중';
     let work = '—';
@@ -371,6 +440,7 @@ function renderManual() {
   const company = `<div class="card-box layer"><h3>② 전사 매뉴얼 <small class="hint">모든 직원이 봐요 · 누가 쓰는 앱인지, 말투, 하면 안 되는 것</small></h3>${lines(m.company)}${addForm('company', '예: 아이 화면에 무서운 말 쓰지 않기')}</div>`;
   const roles = Object.entries(m.roleNames).map(([r, name]) => `<div class="card-box layer" id="man-${r}"><div class="row between"><h3>③ ${esc(name)}</h3><button class="mini ghost" data-m="reset" data-role="${r}">기본으로 되돌리기</button></div>${lines(m.roles[r] || [])}${addForm(r, '이 직원이 일하는 법 한 줄')}</div>`).join('');
   $('manual').innerHTML = safety + company + roles;
+  applyManualFilter();
   $('conflicts').innerHTML = (m.conflicts || []).map((c) => `<div class="ask"><b>⚖️ 예전 기준과 부딪혀요. 하나를 골라 주세요.</b>
     <div class="row"><button class="ghost" data-m="keep" data-id="${esc(c.id)}" data-keep="old">예전: ${esc(c.old_text)}</button><button data-m="keep" data-id="${esc(c.id)}" data-keep="new">새로: ${esc(c.text)}</button></div></div>`).join('');
   const tidy = m.tidy && m.tidy.suggestions.filter((s) => !s.applied);
@@ -381,62 +451,274 @@ function renderManual() {
   $('manual-dot').classList.toggle('hidden', !(stale || (m.conflicts || []).length || (tidy && tidy.length)));
 }
 
-// ── 회사 ──
+// ── 매뉴얼 검색: 입력하면 해당 줄만 보여준다 (새로고침 뒤에도 유지) ──
+let manualQuery = '';
+function applyManualFilter() {
+  const q = manualQuery.trim();
+  document.querySelectorAll('#manual .mlines li').forEach((li) => {
+    li.classList.toggle('hidden', !!q && !(li.dataset.text || li.textContent || '').includes(q));
+  });
+}
+$('manual-search').addEventListener('input', (e) => { manualQuery = e.target.value; applyManualFilter(); });
 function renderCompany() {
   const m = state.manual;
+  const workingKinds = new Set(state.active.filter((j) => j.status === 'claimed').map((j) => j.kind));
+  const isWorking = (st) => st.role === 'muse'
+    ? ['plan', 'dev'].some((k) => workingKinds.has(k))
+    : st.kinds.some((k) => workingKinds.has(k));
+  const workingCount = STAFF.filter(isWorking).length;
+  const waiting = state.cards.filter((c) => ['todo', 'blocked', 'ask_model'].includes(c.status)).length;
+  const doneCount = state.cards.filter((c) => c.status === 'done').length;
+  $('live-board').innerHTML = `<div><b>지금 일하는 직원 ${workingCount}명</b><span class="hint">전체 ${STAFF.length}명</span></div><div><b>대기 카드 ${waiting}장</b></div><div><b>완료 카드 ${doneCount}장</b></div>`;
   $('company').innerHTML = STAFF.map((st) => {
     const kind = ROLE_KIND[st.role];
-    const role = kind ? state.roles[kind] : null;
+    const role = st.role === 'muse' ? (state.roles && state.roles.muse) : (kind ? state.roles[kind] : null);
     const n = (m.roles[st.role] || []).length;
-    return `<div class="staff-card"><div class="avatar ${st.role}" aria-hidden="true"></div><div><b>${esc(st.name)} · ${esc(m.roleNames[st.role])}</b>
+    const name = st.role === 'muse' ? 'Muse · 기획+개발' : m.roleNames[st.role];
+    return `<div class="staff-card"><div class="avatar ${st.role}${isWorking(st) ? ' working' : ''}" aria-hidden="true"></div><div><b>${esc(st.name)} · ${esc(name || st.role)}</b>
       <p class="hint">${role ? `기본 모델 ${esc(role.model)} · 받는 것: ${esc(role.reads)}` : '모델 haiku · 인터뷰·매뉴얼 정리·휴게실 담당 (인터뷰와 잡담 대사는 0토큰)'}</p>
-      <p class="hint">매뉴얼 ③ ${n}줄 + 전사 ${m.company.length}줄 + 안전 ${m.safety.length}줄</p></div></div>`;
+      <p class="hint">매뉴얼 ③ ${n}줄 + 전사 ${m.company.length}줄 + 안전 ${m.safety.length}줄${isWorking(st) ? ' · 지금 일하는 중' : ''}</p></div></div>`;
   }).join('') + `<div class="staff-card"><div class="avatar test" aria-hidden="true"></div><div><b>🧪 시험대</b><p class="hint">모델이 아니라 맥의 프로그램이 테스트를 돌려요(0토큰). 맥에서 명령 실행을 켜야만 돌아요.</p></div></div>`;
   const iv = state.interview;
   $('proposal').classList.toggle('hidden', !iv);
   if (iv) $('proposal').textContent = `📋 비서 제안: ${iv.team.join(' · ')} — ${iv.why}`;
 }
 
+// ── 설정: 서버 기준 URL + 링크 모음 ──
+// /api/state 응답의 state.settings(base_url, links)를 읽고, 설정 API가 없으면
+// POST /api/settings 가 404가 나므로 localStorage('nnd-settings-v1')에 임시 저장한다.
+let settingsCache = null;
+function loadSettings() {
+  const srv = state && state.settings;
+  if (srv && (srv.base_url || Array.isArray(srv.links))) {
+    settingsCache = {
+      base_url: srv.base_url || '', links: Array.isArray(srv.links) ? srv.links : [],
+      connectors: Array.isArray(srv.connectors) ? srv.connectors : [],
+      notify: srv.notify && typeof srv.notify === 'object' ? srv.notify : { sound: true, browser: false, quiet: '22:00-07:00' },
+      local: false,
+    };
+    return settingsCache;
+  }
+  try {
+    const raw = JSON.parse(localStorage.getItem('nnd-settings-v1') || 'null');
+    if (raw) {
+      settingsCache = {
+        base_url: raw.base_url || '', links: Array.isArray(raw.links) ? raw.links : [],
+        connectors: Array.isArray(raw.connectors) ? raw.connectors : [],
+        notify: raw.notify && typeof raw.notify === 'object' ? raw.notify : { sound: true, browser: false, quiet: '22:00-07:00' },
+        local: true,
+      };
+      return settingsCache;
+    }
+  } catch { /* 깨진 저장값은 무시하고 기본값 */ }
+  settingsCache = { base_url: '', links: [], connectors: [], notify: { sound: true, browser: false, quiet: '22:00-07:00' }, local: true };
+  return settingsCache;
+}
+function resolveLink(url) {
+  const base = (settingsCache && settingsCache.base_url) || location.origin;
+  try { return new URL(url, base).toString(); } catch { return url; }
+}
+async function saveSettings(s) {
+  // 전체 교체 방식: links만 보내면 커넥터·알림이 기본값으로 돌아가니 전체를 함께 보낸다
+  const body = { base_url: s.base_url, links: s.links, connectors: s.connectors || [], notify: s.notify || { sound: true, browser: false, quiet: '22:00-07:00' } };
+  try {
+    await post('/api/settings', body);
+    s.local = false;
+    $('settings-msg').textContent = '서버에 저장했어요';
+  } catch {
+    localStorage.setItem('nnd-settings-v1', JSON.stringify(body));
+    s.local = true;
+    $('settings-msg').textContent = '서버 설정 API가 아직 없어서 이 브라우저에만 저장했어요';
+  }
+}
+function renderSettings() {
+  const form = $('settings-form');
+  if (!form) return;
+  const s = loadSettings();
+  if (form.contains(document.activeElement)) return; // 입력 중이면 덮지 않기
+  $('settings-base').value = s.base_url || '';
+  $('settings-base-hint').textContent = s.base_url
+    ? `기준 주소: ${s.base_url} — /showcase.html 같은 상대 주소는 이 주소를 기준으로 열려요.`
+    : '서버 주소 미설정 — 배포 후 주소를 입력하세요. 상대 주소는 지금 이 화면 주소 기준으로 열려요.';
+  $('settings-note').textContent = s.local
+    ? '서버에 설정 API가 아직 없어서 이 브라우저(localStorage)에만 저장돼요. 서버 설정 API가 생기면 그쪽으로 옮겨요.'
+    : '서버에 저장된 설정이에요.';
+  $('links-list').innerHTML = s.links.map((l, i) => `<li><a href="${esc(resolveLink(l.url))}" target="_blank" rel="noopener">${esc(l.title || l.url)}</a> <small class="hint">${esc(l.url)}</small> <button type="button" class="mini ghost" data-link-edit="${i}">수정</button> <button type="button" class="mini ghost" data-link-del="${i}">삭제</button></li>`).join('')
+    || '<li class="hint">아직 링크가 없어요. 아래에서 추가해 보세요.</li>';
+  // 커넥터 승인 대기: 승인·거절하면 전체 설정을 함께 저장한다
+  const conns = s.connectors || [];
+  $('connectors-list').innerHTML = conns.map((c, i) => `<li><b>${esc(c.name)}</b> <small class="hint">${esc(c.note || '')}</small>
+    <span class="conn-status ${esc(c.status)}">${c.status === 'approved' ? '✅ 연결됨' : c.status === 'rejected' ? '✋ 거절됨' : '⏳ 승인 대기'}</span>
+    ${c.status === 'pending' ? `<button type="button" class="mini" data-conn="approved" data-i="${i}">승인</button><button type="button" class="mini ghost" data-conn="rejected" data-i="${i}">거절</button>` : ''}</li>`).join('')
+    || '<li class="hint">승인 대기 중인 커넥터가 없어요.</li>';
+  // 알림 설정 (입력 중이면 덮지 않기)
+  const nf = $('notify-form');
+  if (nf && !nf.contains(document.activeElement)) {
+    $('notify-sound').checked = s.notify.sound !== false;
+    $('notify-browser').checked = s.notify.browser === true;
+    $('notify-quiet').value = s.notify.quiet || '22:00-07:00';
+  }
+}
+$('connectors-list').addEventListener('click', async (e) => {
+  const b = e.target.closest('[data-conn]');
+  if (!b) return;
+  const s = loadSettings();
+  const c = (s.connectors || [])[Number(b.dataset.i)];
+  if (!c) return;
+  c.status = b.dataset.conn;
+  $('settings-msg').textContent = '';
+  await saveSettings(s);
+  renderSettings();
+});
+$('notify-form').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const s = loadSettings();
+  s.notify = { sound: $('notify-sound').checked, browser: $('notify-browser').checked, quiet: $('notify-quiet').value.trim() || '22:00-07:00' };
+  if ($('notify-browser').checked && 'Notification' in window && Notification.permission === 'default') {
+    try { await Notification.requestPermission(); } catch { /* 거부해도 소리 설정은 저장 */ }
+  }
+  $('notify-msg').textContent = '';
+  await saveSettings(s);
+  $('notify-msg').textContent = '알림 설정을 저장했어요';
+  renderSettings();
+});
+$('settings-form').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const s = loadSettings();
+  s.base_url = $('settings-base').value.trim();
+  $('settings-msg').textContent = '';
+  if (!s.base_url) { $('settings-msg').textContent = '서버 주소 미설정 — 배포 후 주소를 입력하세요'; return; }
+  await saveSettings(s);
+  renderSettings();
+});
+$('link-form').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const s = loadSettings();
+  const title = $('link-title').value.trim();
+  const url = $('link-url').value.trim();
+  if (!title || !url) return;
+  s.links.push({ title, url });
+  $('link-title').value = '';
+  $('link-url').value = '';
+  await saveSettings(s);
+  renderSettings();
+});
+$('links-list').addEventListener('click', async (e) => {
+  const s = loadSettings();
+  const ed = e.target.closest('[data-link-edit]');
+  const del = e.target.closest('[data-link-del]');
+  if (ed) {
+    const i = Number(ed.dataset.linkEdit);
+    const l = s.links[i];
+    if (!l) return;
+    const title = prompt('제목', l.title);
+    if (title === null) return;
+    const url = prompt('주소 (https://… 또는 /showcase.html 같은 상대 주소)', l.url);
+    if (url === null) return;
+    if (title.trim() && url.trim()) { s.links[i] = { title: title.trim(), url: url.trim() }; await saveSettings(s); renderSettings(); }
+  } else if (del) {
+    const i = Number(del.dataset.linkDel);
+    if (confirm('이 링크를 지울까요?')) { s.links.splice(i, 1); await saveSettings(s); renderSettings(); }
+  }
+});
+
 // ── 목표·보드·메모·장부 ──
 function bridgeOn() {
   const b = state && state.bridge;
   return !!(b && Date.now() - b.at < 60000);
 }
+// 브릿지 3단계: 마지막 확인 60초 이내 연결됨 / 5분 이내 응답 없음 / 5분 이상·없음 오프라인
+function bridgeStage() {
+  const b = state.bridge;
+  if (!b || !b.at) return { cls: 'off', label: '브릿지 오프라인' };
+  const ageMin = (Date.now() - b.at) / 60000;
+  if (ageMin < 1) return { cls: 'on', label: '연결됨' };
+  if (ageMin < 5) return { cls: 'warn', label: `응답 없음(마지막 확인 ${Math.max(1, Math.floor(ageMin))}분 전)` };
+  return { cls: 'off', label: '브릿지 오프라인' };
+}
 function renderTop() {
   const b = state.bridge;
   const el = $('bridge');
-  const ago = b ? Math.round((Date.now() - b.at) / 1000) : null;
-  const on = b && ago < 60;
-  el.className = `pill ${on ? 'on' : 'off'}`;
-  el.textContent = b ? `맥 ${b.name}: ${on ? '연결됨' : `${ago}초 전`} · 명령 실행 ${b.allowShell ? '켜짐' : '꺼짐'}` : '맥 브릿지 연결 안 됨';
+  const st = bridgeStage();
+  el.className = `pill ${st.cls}`;
+  el.textContent = b ? `맥 ${b.name}: ${st.label} · 명령 실행 ${b.allowShell ? '켜짐' : '꺼짐'}` : '브릿지 오프라인';
   const t = state.totals.all;
-  $('totals').textContent = `토큰 ${fmt(t.input_tokens + t.output_tokens + t.cache_write)} · 캐시 재사용 ${fmt(t.cache_read)} · ${fmt(t.calls)}번`;
+  // 서버 장부(BILLABLE)와 같은 기준: 입력+출력+캐시 저장+캐시 재사용을 모두 센다
+  $('totals').textContent = `토큰 ${fmt(t.input_tokens + t.output_tokens + t.cache_write + t.cache_read)} · ${fmt(t.calls)}번`;
   $('repo-list').innerHTML = (b ? b.repos : []).map((r) => `<option value="${esc(r)}">`).join('');
   if (!$('goal-repo').value && b && b.repos.length === 1) $('goal-repo').value = b.repos[0];
 }
+
+// "지금 뭘 해야 하지?" — 다음 할 일 1개 + 진행 중인 일 + 받은 결과
+function nextAction() {
+  const g = state.goal;
+  const ask = state.cards.find((c) => c.status === 'ask_model');
+  if (ask) return { title: '🙋 모델 변경 허락이 필요해요', desc: `카드 ${ask.seq}가 두 번 막혔어요. 대표석에서 허락해 주세요.`, go: 'step-4', btn: '대표석으로 가기' };
+  if (g && g.status === 'awaiting_approval') return { title: '✅ 계획을 승인해 주세요', desc: `토리가 카드 ${state.cards.length}장으로 나눴어요. 괜찮으면 승인해 주세요.`, go: 'step-4', btn: '대표석으로 가기' };
+  if (g && g.status === 'review') return { title: '📄 결과를 확인해 주세요', desc: '보고서가 왔어요. 좋아요 / 다시 중 하나를 골라 주세요.', go: 'step-4', btn: '결과 보기' };
+  if (g && ['paused', 'stopped'].includes(g.status)) return { title: '▶ 멈춘 일을 다시 시작할까요?', desc: '대표석에서 [다시 시작]을 누르면 돼요.', go: 'step-4', btn: '대표석으로 가기' };
+  if (g && ['planning', 'running', 'recording', 'asking'].includes(g.status)) {
+    const n = state.active.filter((j) => j.status === 'claimed').length;
+    return { title: '⚙️ 진행 중이에요', desc: `지금 ${n}명이 일하고 있어요. 기다리면 돼요.`, go: 'step-2', btn: '진행 보기' };
+  }
+  if (g && g.status === 'done') return { title: '🎉 끝났어요! 다음 일을 맡겨 보세요', desc: '완료된 일이에요. 새로 하고 싶은 일이 있으면 한 줄 적어 주세요.', go: 'step-1', btn: '새 일 맡기기' };
+  return { title: '✏️ 첫 요청을 적어 보세요', desc: '작고 눈에 보이는 것부터, 한 줄이면 돼요.', go: 'step-1', btn: '일 맡기기' };
+}
+function renderNext() {
+  const a = nextAction();
+  const doing = (state.pipeline || []).filter((p) => !['done', 'rejected', 'stopped', 'failed'].includes(p.status)).slice(0, 3);
+  const results = (state.goals || []).filter((g) => ['review', 'done'].includes(g.status)).slice(0, 3);
+  $('next-action').innerHTML = `<div class="next-main"><p class="next-kicker">지금 뭘 해야 하지?</p><h2>${esc(a.title)}</h2><p>${esc(a.desc)}</p><button data-go="${a.go}">${esc(a.btn)}</button></div>
+    <div class="next-lists"><div><h3>진행 중인 일</h3><ul>${doing.map((p) => `<li>${esc(p.title.slice(0, 30))} · ${esc(p.stageLabel)} ${p.pct}%</li>`).join('') || '<li class="hint">없어요</li>'}</ul></div>
+    <div><h3>받은 결과</h3><ul>${results.map((g) => `<li>${esc(g.title.slice(0, 30))} · ${g.status === 'done' ? '완료' : '확인 대기'}</li>`).join('') || '<li class="hint">아직 없어요</li>'}</ul></div></div>`;
+}
+$('next-action').addEventListener('click', (e) => {
+  const b = e.target.closest('[data-go]');
+  if (!b) return;
+  const el = $(b.dataset.go);
+  if (el) { el.scrollIntoView({ block: 'start' }); if (b.dataset.go === 'step-1') $('goal-title').focus(); }
+});
 
 function renderGoalBar() {
   $('goal-pick').innerHTML = state.goals.map((g) => `<option value="${esc(g.id)}" ${state.goal && g.id === state.goal.id ? 'selected' : ''}>${esc(g.title.slice(0, 50))} · ${STATUS[g.status] || g.status}</option>`).join('') || '<option>아직 목표가 없어요</option>';
   const g = state.goal;
   if (!g) { $('goal-head').innerHTML = ''; return; }
   const t = state.totals.goal;
-  $('goal-head').innerHTML = `<span class="hint">${esc(g.repo)} · 토큰 ${fmt(t.input_tokens + t.output_tokens + t.cache_write)} · 캐시 재사용 ${fmt(t.cache_read)} · ${fmt(t.calls)}번 호출</span>`;
+  $('goal-head').innerHTML = `<span class="hint">${esc(g.repo)} · 토큰 ${fmt(t.input_tokens + t.output_tokens + t.cache_write + t.cache_read)} · ${fmt(t.calls)}번 호출</span>`;
 }
 
 function cardSpent(cardId) {
-  return state.ledger.filter((r) => r.card_id === cardId).reduce((s, r) => s + r.input_tokens + r.output_tokens + r.cache_write, 0);
+  // 서버 장부와 같은 기준: 입력+출력+캐시 저장+캐시 재사용
+  return state.ledger.filter((r) => r.card_id === cardId).reduce((s, r) => s + r.input_tokens + r.output_tokens + r.cache_write + r.cache_read, 0);
 }
 
+const SUGGESTIONS = [
+  '할 일을 다 체크하면 칭찬 한마디 보여 줘',
+  '홈 화면에 오늘 날짜와 날씨를 보여 줘',
+  '버튼을 누르면 소리가 나게 해 줘',
+];
 function renderBoard() {
   const board = $('board');
   const colOf = (c) => (c.status === 'ask_model' ? 'blocked' : c.status);
-  board.innerHTML = COLS.map(([key, label]) => `<div class="col"><h3>${label}</h3>${state.cards.filter((c) => colOf(c) === key).map((c) => {
+  // 대기 원인 한눈에: 왜 쌓였는지(막힘·허락 대기·할 일)를 수와 이유로 보여준다
+  const stuck = state.cards.filter((c) => ['blocked', 'ask_model'].includes(c.status));
+  const waiting = state.cards.filter((c) => c.status === 'todo').length;
+  const doing = state.cards.filter((c) => ['dev', 'test', 'review'].includes(c.status)).length;
+  const done = state.cards.filter((c) => c.status === 'done').length;
+  const summary = state.cards.length
+    ? `<p class="board-summary">대기 ${waiting}장 · 진행 ${doing}장 · 완료 ${done}장${stuck.length ? ` · <b>막힘 ${stuck.length}장</b>` : ''}</p>
+      ${stuck.slice(0, 3).map((c) => `<p class="stuck-line">⚠️ 카드 ${c.seq} ${esc(c.title.slice(0, 30))} — ${c.status === 'ask_model' ? '더 큰 모델 허락 대기' : `막힌 이유: ${esc((c.feedback || '이유 없음').slice(0, 80))}`}</p>`).join('')}`
+    : '';
+  const empty = `<div class="empty-box"><p>아직 작업 카드가 없어요. 위 [일 맡기기]에서 한 줄 적으면 토리가 카드로 나눠요.</p>
+    <p class="hint">처음엔 이런 것부터:</p><div class="row">${SUGGESTIONS.map((s) => `<button type="button" class="mini" data-suggest="${esc(s)}">${esc(s)}</button>`).join('')}</div></div>`;
+  board.innerHTML = summary + (state.cards.length ? COLS.map(([key, label]) => `<div class="col"><h3>${label}</h3>${state.cards.filter((c) => colOf(c) === key).map((c) => {
     const spent = cardSpent(c.id);
     return `<div class="kcard"><b>${c.seq}. ${esc(c.title)}</b>
       <div class="meta">${esc(c.model)} · ${c.files.map(esc).join(', ') || '파일 지정 없음'}${c.attempts ? ` · 실패 ${c.attempts}` : ''}${c.status === 'ask_model' ? ' · 🙋 허락 대기' : ''}</div>
       <div class="meta">${fmt(spent)} / ${fmt(c.budget)} 토큰</div><div class="bar"><span data-pct="${Math.min(100, Math.round((spent / c.budget) * 100))}"></span></div>
-      ${c.feedback ? `<div class="meta">↩ ${esc(c.feedback.slice(0, 140))}</div>` : ''}</div>`;
-  }).join('')}</div>`).join('');
+      ${c.feedback ? `<div class="meta">↩ ${esc(c.feedback.slice(0, 140))}</div>` : ''}
+      ${c.status === 'review' ? `<button type="button" class="mini ghost" data-requeue="${esc(c.id)}">🔍 검수 다시 요청</button>` : ''}</div>`;
+  }).join('')}</div>`).join('') : empty);
   // CSP 때문에 style 속성 대신 CSSOM 으로 막대 길이를 정한다
   board.querySelectorAll('.bar span').forEach((s) => {
     const pct = Number(s.dataset.pct);
@@ -444,6 +726,16 @@ function renderBoard() {
     if (pct >= 100) s.classList.add('over'); else if (pct >= 75) s.classList.add('hot');
   });
 }
+$('board').addEventListener('click', async (e) => {
+  const sug = e.target.closest('[data-suggest]');
+  if (sug) { $('goal-title').value = sug.dataset.suggest; $('goal-title').focus(); $('goal-title').scrollIntoView({ block: 'center' }); return; }
+  const rq = e.target.closest('[data-requeue]');
+  if (rq) {
+    rq.disabled = true;
+    try { await post(`/api/cards/${rq.dataset.requeue}/requeue-review`, {}); toast('검수 직원에게 다시 보냈어요'); refresh(); }
+    catch (err) { toast(err.message); rq.disabled = false; }
+  }
+});
 
 function renderNotes() {
   $('notes').innerHTML = state.notes.map((n) => `<li><span class="who">${WHO[n.from_role] || esc(n.from_role)}</span> ${esc(n.text)}</li>`).join('');
@@ -475,14 +767,50 @@ function syncScene() {
     askRole: ask ? 'developer' : null,
     ideas: state.ideas || [],
     bridgeOn: bridgeOn(),
+    celebrate,
   });
   for (const x of state.goals) {
     const before = prevStatus[x.id];
     if (before && before !== x.status) {
-      if (x.status === 'review') scene.deliver('recorder', '보고서 왔어요! 📄');
+      if (x.status === 'review') { scene.deliver('recorder', '보고서 왔어요! 📄'); celebrate = { role: 'recorder', until: Date.now() + 6000 }; notifyResult('보고서가 왔어요', x.title); }
+      if (x.status === 'done') { celebrate = { role: 'recorder', until: Date.now() + 6000 }; notifyResult('일이 끝났어요', x.title); }
       if (x.status === 'awaiting_approval') scene.deliver('planner', '계획 가져왔어요! 🗂️');
     }
     prevStatus[x.id] = x.status;
+  }
+}
+
+// ── 알림: 결과 도착 시 소리·브라우저 알림 (조용한 시간에는 소리만 쉰다) ──
+let interacted = false;
+document.addEventListener('pointerdown', () => { interacted = true; }, { once: true });
+function inQuietHours() {
+  const s = loadSettings();
+  const q = (s.notify && s.notify.quiet) || '22:00-07:00';
+  const m = q.match(/^(\d{2}):(\d{2})-(\d{2}):(\d{2})$/);
+  if (!m) return false;
+  const now = new Date();
+  const mins = now.getHours() * 60 + now.getMinutes();
+  const start = Number(m[1]) * 60 + Number(m[2]);
+  const end = Number(m[3]) * 60 + Number(m[4]);
+  return start <= end ? (mins >= start && mins < end) : (mins >= start || mins < end);
+}
+function notifyResult(title, body) {
+  if (document.hidden) return;
+  const s = loadSettings();
+  const n = s.notify || {};
+  if (n.sound !== false && !inQuietHours() && interacted) {
+    try {
+      const ctx = new (window.AudioContext || window.webkitAudioContext)();
+      const o = ctx.createOscillator();
+      const g = ctx.createGain();
+      o.connect(g); g.connect(ctx.destination);
+      o.frequency.value = 880; g.gain.value = 0.08;
+      o.start(); o.stop(ctx.currentTime + 0.15);
+      o.onended = () => ctx.close().catch(() => {});
+    } catch { /* 소리가 안 나면 조용히 넘어간다 */ }
+  }
+  if (n.browser === true && 'Notification' in window && Notification.permission === 'granted') {
+    try { new Notification(title, { body }); } catch { /* 알림 실패는 무시 */ }
   }
 }
 
@@ -511,7 +839,7 @@ async function refresh() {
     return;
   }
   sync.busy = false;
-  renderTop(); renderGoalBar(); renderCeo(); renderBoard(); renderNotes(); renderLedger(); renderStaff(); renderChat(); renderIdeas(); renderPipeline(); renderWho(); renderManual(); renderCompany();
+  renderTop(); renderNext(); renderGoalBar(); renderCeo(); renderBoard(); renderNotes(); renderLedger(); renderStaff(); renderChat(); renderIdeas(); renderPipeline(); renderWho(); renderManual(); renderCompany(); renderSettings(); renderStandup();
   syncScene();
   renderSync();
   if (!state.interview && !$('interview').open && !sync.update) $('interview').showModal();
@@ -552,7 +880,7 @@ function renderSync() {
   $('sync-label').textContent = { ok: '동기화', slow: '느림', down: '끊김', newer: '새 버전', update: '업데이트 중' }[mode];
   const ago = sync.last ? Math.round((Date.now() - sync.last) / 1000) : null;
   $('sync-info').innerHTML = `마지막 동기화 ${ago === null ? '아직' : `${ago}초 전`} · 응답 ${sync.ms ? `${fmt(sync.ms)}ms` : '—'}${sync.fails ? ` · 실패 ${sync.fails}번` : ''}<br>
-    받는 간격 ${sync.update ? '5초 (업데이트 확인)' : sync.slow || sync.fails ? '10초 (느려서 늦춤)' : '2.5초'} · 화면 v${APP_VERSION} · 서버 ${sync.server ? `v${esc(sync.server)}` : '확인 전'}`;
+    받는 간격 ${sync.update ? '5초 (업데이트 확인)' : sync.slow || sync.fails ? '10초 (느려서 늦춤)' : isIdle() ? '10초 (할 일 없어서 늦춤)' : '2.5초'} · 화면 v${APP_VERSION} · 서버 ${sync.server ? `v${esc(sync.server)}` : '확인 전'}`;
   $('sync-apply').classList.toggle('hidden', !newer);
   $('sync-mode').textContent = sync.update ? '업데이트 모드 끝내기' : '🛠 업데이트 모드 켜기';
   $('sync-banner').classList.toggle('hidden', !(sync.update || down));
@@ -587,9 +915,15 @@ document.addEventListener('click', (e) => {
 });
 
 let timer = null;
+// 토큰·서버 부담 줄이기: 할 일이 없을 때(진행 중인 목표·일이 없음)는 10초 간격으로 늦춘다
+function isIdle() {
+  if (!state) return false;
+  if (state.active.length) return false;
+  return !(state.goals || []).some((g) => ['planning', 'running', 'asking', 'recording'].includes(g.status));
+}
 function schedule(gap) {
   clearTimeout(timer);
-  const wait = gap ?? (sync.update ? 5000 : (sync.slow || sync.fails ? 10000 : 2500));
+  const wait = gap ?? (sync.update ? 5000 : (sync.slow || sync.fails ? 10000 : (isIdle() ? 10000 : 2500)));
   timer = setTimeout(tick, wait);
 }
 async function tick() {

@@ -80,7 +80,7 @@ export class D1Store {
     return goalId ? this.q(`${sql} WHERE goal_id=?`, goalId).first() : this.q(sql).first();
   }
   async cardTokens(cardId) {
-    const r = await this.q('SELECT COALESCE(SUM(input_tokens+output_tokens+cache_write),0) t FROM ledger WHERE card_id=?', cardId).first();
+    const r = await this.q('SELECT COALESCE(SUM(input_tokens+output_tokens+cache_write+cache_read),0) t FROM ledger WHERE card_id=?', cardId).first();
     return r ? r.t : 0;
   }
   async addChat({ author, text }) {
@@ -99,7 +99,7 @@ export class D1Store {
     return (await this.q("SELECT * FROM chat WHERE author LIKE 'idea:%' ORDER BY created_at DESC, rowid DESC LIMIT ?", limit).all()).results;
   }
   async kindTokensSince(kind, since) {
-    const r = await this.q('SELECT COALESCE(SUM(input_tokens+output_tokens+cache_write),0) t FROM ledger WHERE kind=? AND created_at>=?', kind, since).first();
+    const r = await this.q('SELECT COALESCE(SUM(input_tokens+output_tokens+cache_write+cache_read),0) t FROM ledger WHERE kind=? AND created_at>=?', kind, since).first();
     return r ? r.t : 0;
   }
   async ledgerRows(goalId) { return (await this.q('SELECT * FROM ledger WHERE goal_id=? ORDER BY created_at', goalId).all()).results; }

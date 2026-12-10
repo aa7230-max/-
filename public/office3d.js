@@ -14,6 +14,7 @@ export const DESKS = [
   { kind: 'review', x: 1.0, y: 7.2, o: 'y' },
   { kind: 'record', x: 19.0, y: 6.0, o: 'y' },
   { kind: 'secretary', x: 4.0, y: 9.8, o: 'x' },
+  { kind: 'muse', x: 17.0, y: 2.0, o: 'x' },
 ];
 const CEO = { x: 10.4, y: 11.0, w: 3.0, d: 1.4 }; // 대표석 — 보고서가 날아오는 곳
 
@@ -25,14 +26,15 @@ export const STAFF = [
   { role: 'reviewer', name: '루미', desk: 'review', kinds: ['review'], label: '🔍 루미 · 검수' },
   { role: 'recorder', name: '도담', desk: 'record', kinds: ['record'], label: '✍️ 도담 · 기록' },
   { role: 'secretary', name: '하나', desk: 'secretary', kinds: ['lesson', 'tidy'], label: '📋 하나 · 비서' },
+  { role: 'muse', name: 'Muse', desk: 'muse', kinds: ['plan', 'dev'], label: '✨ Muse · 기획+개발' },
 ];
 const BY_DESK = Object.fromEntries(STAFF.map((st) => [st.desk, st]));
 const deskOfRole = (role) => (STAFF.find((st) => st.role === role || st.desk === role) || {}).desk;
 const MEETING = { x: 8.2, y: 6.6, w: 4.2, d: 2.2 };
 
 // 소통방에서 말하는 직원 → 회의 테이블 의자 자리 (뒷줄 3 · 앞줄 2)
-const CHATTERS = ['plan', 'dev', 'test', 'review', 'record'];
-const MEET_SPOTS = [[8.63, 5.78], [9.93, 5.78], [11.23, 5.78], [8.63, 8.88], [11.23, 8.88]]
+const CHATTERS = ['plan', 'dev', 'test', 'review', 'record', 'muse'];
+const MEET_SPOTS = [[8.63, 5.78], [9.93, 5.78], [11.23, 5.78], [8.63, 8.88], [9.93, 8.88], [11.23, 8.88]]
   .map(([x, y]) => ({ x, y, face: 'x', sit: true, seat: 0.42, at: 'meeting' }));
 // 한가할 때 가는 곳
 const IDLE_SPOTS = [
@@ -67,6 +69,7 @@ const LOOK = {
   review: { hat: null, hatC: null, pants: '#4a4a52', eyes: 'glasses' },
   record: { hat: 'beret', hatC: '#c2413b', pants: '#6b3d4f', eyes: 'happy' },
   secretary: { hat: 'bow', hatC: '#e26d9a', pants: '#5a4a6b', eyes: 'bars' },
+  muse: { hat: 'cap', hatC: '#7c5cff', pants: '#5a4a6b', eyes: 'happy' },
 };
 const ORANGE = '#d97757';
 const INK = '#1f1a17';
@@ -118,19 +121,22 @@ export function createOffice(canvas, getState) {
   // 의자에 앉은 주황 블록. face: 'x' 면 +y 쪽 면에, 'y' 면 +x 쪽 면에 얼굴이 있다.
   // pose: 'busy'(앉아서 일함) · 'sit'(앉아 쉼) · 'stand'(서 있음) · 'walk'(걷는 중). seat 는 앉는 높이.
   function chair(list, cx, cy, face) {
-    const W = 0.72;
-    const D = 0.72;
-    const seat = 0.46;
+    const W = 0.58;
+    const D = 0.58;
+    const seat = 0.38;
     list.push({ x: cx + W / 2 - 0.06, y: cy + D / 2 - 0.06, z: 0, w: 0.12, d: 0.12, h: seat, c: '#3a3f47', edge: null });
     list.push({ x: cx - 0.06, y: cy - 0.06, z: seat, w: W + 0.12, d: D + 0.12, h: 0.08, c: '#4b5563' });
     if (face === 'x') list.push({ x: cx - 0.06, y: cy - 0.2, z: seat, w: W + 0.12, d: 0.1, h: 0.72, c: '#4b5563' });
     else list.push({ x: cx - 0.2, y: cy - 0.06, z: seat, w: 0.1, d: D + 0.12, h: 0.72, c: '#4b5563' });
   }
 
-  function claude(list, cx, cy, kind, face, pose, t, seat = 0.46) {
+  // 작고 둥글둥글한 캐릭터: 몸 0.72 → 0.56칸, 큰 눈·볼터치·기분별 입.
+  // pose: 'busy'(타자) · 'sit' · 'stand' · 'walk' · 'celebrate'(기뻐하기)
+  // mood: 'idle' · 'busy' · 'wait' · 'celebrate' — 표정·입 모양이 바뀐다.
+  function claude(list, cx, cy, kind, face, pose, t, seat = 0.38, mood = 'idle') {
     const L = LOOK[kind];
-    const W = 0.72;
-    const D = 0.72;
+    const W = 0.56;
+    const D = 0.56;
     const busy = pose === 'busy';
     const sitting = busy || pose === 'sit';
     const walking = pose === 'walk';
@@ -145,7 +151,7 @@ export function createOffice(canvas, getState) {
         : [[cx + W - 0.1, cy + 0.1], [cx + W - 0.1, cy + D - 0.28]];
       for (const [lx, ly] of legs) list.push({ x: lx, y: ly, z: 0, w: 0.18, d: 0.18, h: seat + 0.02, c: L.pants, edge: null });
     } else {
-      const legH = 0.42;
+      const legH = 0.32;
       bz = legH + (walking ? Math.abs(step) * 0.04 : 0);
       const legs = face === 'x'
         ? [[cx + 0.12, cy + 0.27], [cx + W - 0.3, cy + 0.27]]
@@ -157,16 +163,26 @@ export function createOffice(canvas, getState) {
     }
 
     // 바지 띠 + 몸통
-    list.push({ x: cx, y: cy, z: bz, w: W, d: D, h: 0.14, c: L.pants });
-    const tz = bz + 0.14;
-    const TH_ = 0.5;
-    const swing = busy ? Math.sin(t / 90) * 0.07 : (walking ? step * 0.08 : 0);
-    if (face === 'x') {
-      list.push({ x: cx - 0.13, y: cy + 0.26, z: tz + 0.12 + swing, w: 0.13, d: 0.2, h: 0.14, c: ORANGE, edge: null });
-      list.push({ x: cx + W, y: cy + 0.26, z: tz + 0.12 - swing, w: 0.13, d: 0.2, h: 0.14, c: ORANGE, edge: null });
+    if (pose === 'celebrate') bz += Math.abs(Math.sin(t / 130)) * 0.14; // 기뻐서 통통 튐
+    list.push({ x: cx, y: cy, z: bz, w: W, d: D, h: 0.12, c: L.pants });
+    const tz = bz + 0.12;
+    const TH_ = 0.42;
+    const swing = pose === 'celebrate' ? 0 : busy ? Math.sin(t / 70) * 0.09 : (walking ? step * 0.08 : 0);
+    if (pose === 'celebrate') {
+      // 만세! 두 팔을 위로
+      if (face === 'x') {
+        list.push({ x: cx - 0.05, y: cy + 0.18, z: tz + 0.42, w: 0.11, d: 0.16, h: 0.2, c: ORANGE, edge: null });
+        list.push({ x: cx + W - 0.06, y: cy + 0.18, z: tz + 0.42, w: 0.11, d: 0.16, h: 0.2, c: ORANGE, edge: null });
+      } else {
+        list.push({ x: cx + 0.18, y: cy - 0.05, z: tz + 0.42, w: 0.16, d: 0.11, h: 0.2, c: ORANGE, edge: null });
+        list.push({ x: cx + 0.18, y: cy + D - 0.06, z: tz + 0.42, w: 0.16, d: 0.11, h: 0.2, c: ORANGE, edge: null });
+      }
+    } else if (face === 'x') {
+      list.push({ x: cx - 0.11, y: cy + 0.2, z: tz + 0.1 + swing, w: 0.11, d: 0.16, h: 0.12, c: ORANGE, edge: null });
+      list.push({ x: cx + W, y: cy + 0.2, z: tz + 0.1 - swing, w: 0.11, d: 0.16, h: 0.12, c: ORANGE, edge: null });
     } else {
-      list.push({ x: cx + 0.26, y: cy - 0.13, z: tz + 0.12 + swing, w: 0.2, d: 0.13, h: 0.14, c: ORANGE, edge: null });
-      list.push({ x: cx + 0.26, y: cy + D, z: tz + 0.12 - swing, w: 0.2, d: 0.13, h: 0.14, c: ORANGE, edge: null });
+      list.push({ x: cx + 0.2, y: cy - 0.11, z: tz + 0.1 + swing, w: 0.16, d: 0.11, h: 0.12, c: ORANGE, edge: null });
+      list.push({ x: cx + 0.2, y: cy + D, z: tz + 0.1 - swing, w: 0.16, d: 0.11, h: 0.12, c: ORANGE, edge: null });
     }
 
     // 얼굴 면 위의 점: u 는 왼→오(0~1), v 는 몸통 바닥에서 높이
@@ -179,23 +195,29 @@ export function createOffice(canvas, getState) {
       after: () => {
         const e = L.eyes;
         if (blink && e !== 'happy') { rect(0.24, 0.38, 0.27, 0.3, INK); rect(0.62, 0.76, 0.27, 0.3, INK); return; }
-        if (e === 'bars') { rect(0.27, 0.36, 0.18, 0.38, INK); rect(0.64, 0.73, 0.18, 0.38, INK); }
-        if (e === 'square') { rect(0.22, 0.38, 0.2, 0.34, INK); rect(0.62, 0.78, 0.2, 0.34, INK); rect(0.26, 0.31, 0.29, 0.33, '#fff'); rect(0.66, 0.71, 0.29, 0.33, '#fff'); }
+        if (e === 'bars') { rect(0.2, 0.4, 0.14, 0.4, INK); rect(0.6, 0.8, 0.14, 0.4, INK); rect(0.28, 0.34, 0.32, 0.38, '#fff'); rect(0.68, 0.74, 0.32, 0.38, '#fff'); }
+        if (e === 'square') { rect(0.18, 0.42, 0.16, 0.38, INK); rect(0.58, 0.82, 0.16, 0.38, INK); rect(0.24, 0.32, 0.28, 0.36, '#fff'); rect(0.64, 0.72, 0.28, 0.36, '#fff'); }
         if (e === 'worried') {
-          rect(0.28, 0.36, 0.17, 0.31, INK); rect(0.64, 0.72, 0.17, 0.31, INK);
+          rect(0.24, 0.38, 0.16, 0.36, INK); rect(0.62, 0.76, 0.16, 0.36, INK);
           poly([fp(0.22, 0.38), fp(0.4, 0.34), fp(0.4, 0.37), fp(0.22, 0.41)], INK);
           poly([fp(0.6, 0.34), fp(0.78, 0.38), fp(0.78, 0.41), fp(0.6, 0.37)], INK);
         }
         if (e === 'glasses') {
-          rect(0.28, 0.34, 0.22, 0.3, INK); rect(0.66, 0.72, 0.22, 0.3, INK);
-          rect(0.18, 0.44, 0.16, 0.36, null, '#2b2b2b'); rect(0.56, 0.82, 0.16, 0.36, null, '#2b2b2b');
-          rect(0.44, 0.56, 0.29, 0.31, '#2b2b2b');
+          rect(0.26, 0.34, 0.2, 0.3, INK); rect(0.66, 0.74, 0.2, 0.3, INK);
+          rect(0.14, 0.46, 0.14, 0.38, null, '#2b2b2b'); rect(0.54, 0.86, 0.14, 0.38, null, '#2b2b2b');
+          rect(0.46, 0.54, 0.28, 0.3, '#2b2b2b');
         }
         if (e === 'happy') {
           poly([fp(0.22, 0.22), fp(0.3, 0.32), fp(0.38, 0.22), fp(0.35, 0.21), fp(0.3, 0.28), fp(0.25, 0.21)], INK);
           poly([fp(0.62, 0.22), fp(0.7, 0.32), fp(0.78, 0.22), fp(0.75, 0.21), fp(0.7, 0.28), fp(0.65, 0.21)], INK);
           rect(0.1, 0.2, 0.12, 0.17, '#ef8f8f'); rect(0.8, 0.9, 0.12, 0.17, '#ef8f8f');
         }
+        // 볼터치 + 기분별 입 (작은 캐릭터의 포인트)
+        rect(0.06, 0.17, 0.07, 0.12, '#f2a0a0'); rect(0.83, 0.94, 0.07, 0.12, '#f2a0a0');
+        if (mood === 'celebrate') rect(0.36, 0.64, 0.05, 0.14, '#7a3b2e');
+        else if (mood === 'wait') rect(0.43, 0.57, 0.05, 0.11, INK);
+        else if (mood === 'busy') rect(0.38, 0.62, 0.08, 0.11, INK);
+        else rect(0.36, 0.64, 0.09, 0.12, INK);
       },
     });
 
@@ -225,7 +247,7 @@ export function createOffice(canvas, getState) {
       list.push({ x: cx + W / 2 - 0.04, y: cy + D / 2 - 0.04, z: top + 0.08, w: 0.08, d: 0.08, h: 0.07, c: shade(L.hatC, 0.8), edge: null });
       hatTop = top + 0.15;
     }
-    return { head: [cx + W / 2, cy + D / 2, hatTop + 0.25], foot: [cx + W / 2, cy + D / 2] };
+    return { head: [cx + W / 2, cy + D / 2, hatTop + 0.2], foot: [cx + W / 2, cy + D / 2] };
   }
 
   // ── 가구 ──
@@ -557,8 +579,10 @@ export function createOffice(canvas, getState) {
         if (Math.abs(dx) > 0.02) { a.x += Math.sign(dx) * Math.min(Math.abs(dx), stepLen); a.face = 'y'; }
         else { a.y += Math.sign(dy) * Math.min(Math.abs(dy), stepLen); a.face = 'x'; }
       } else { a.x = spot.x; a.y = spot.y; a.face = spot.face; }
-      const pose = moving ? 'walk' : (spot.sit ? (busy ? 'busy' : 'sit') : 'stand');
-      const h = claude(boxes, a.x, a.y, d.kind, a.face, pose, t, spot.seat || 0.46);
+      const celebrating = !!(state.celebrate && state.celebrate.role && deskOfRole(state.celebrate.role) === d.kind && now0 < state.celebrate.until);
+      const pose = celebrating ? 'celebrate' : moving ? 'walk' : (spot.sit ? (busy ? 'busy' : 'sit') : 'stand');
+      const mood = celebrating ? 'celebrate' : busy ? 'busy' : job ? 'wait' : 'idle';
+      const h = claude(boxes, a.x, a.y, d.kind, a.face, pose, t, spot.seat || 0.38, mood);
       people.push({ d, job, busy, moving, at: spot.at, ...h });
     }
     furniture(boxes, dark);
@@ -643,8 +667,8 @@ export class OfficeScene {
     this.view = { active: [] };
     this.ctl = createOffice(canvas, () => this.view);
   }
-  update({ jobs = [], cardTitle = null, ceoWaiting = false, askRole = null, ideas = [], bridgeOn = null }) {
-    this.view = { active: jobs, cardTitle, ceoWaiting, askRole, ideas, bridgeOn };
+  update({ jobs = [], cardTitle = null, ceoWaiting = false, askRole = null, ideas = [], bridgeOn = null, celebrate = null }) {
+    this.view = { active: jobs, cardTitle, ceoWaiting, askRole, ideas, bridgeOn, celebrate };
   }
   say(role, text, ms, meet) { this.ctl.say(role, text, ms, meet); }
   deliver(role, text) { this.ctl.deliver(role, text); }
