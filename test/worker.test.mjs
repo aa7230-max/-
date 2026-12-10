@@ -84,3 +84,50 @@ test('정적 화면에도 보안 헤더(CSP·noindex)가 붙는다', async () =>
   assert.equal(res.headers.get('x-robots-tag'), 'noindex, nofollow');
   assert.equal(res.headers.get('access-control-allow-origin'), null);
 });
+
+test('대표 화면: 인터뷰·매뉴얼 고치기·소통방', async () => {
+  const e = env();
+  const c = cookieOf(await worker.fetch(post('/api/auth/setup', { setupKey: SETUP, pin: '123456' }), e));
+  const p = (path, data) => worker.fetch(post(path, data, { cookie: c }), e);
+  assert.equal((await p('/api/interview', { users: '우리 가족', never1: '광고' })).status, 200);
+  assert.equal((await p('/api/manual/line', { layer: 'role', role: 'planner', text: '질문은 하나만' })).status, 200);
+  assert.equal((await p('/api/manual/line', { layer: 'role', role: 'nobody', text: 'x' })).status, 400);
+  let st = await (await worker.fetch(req('/api/state', { headers: { cookie: c } }), e)).json();
+  assert.equal(st.manual.company.length, 2);
+  assert.ok(st.manual.safety.length >= 3);
+  const line = st.manual.roles.planner.find((l) => l.text === '질문은 하나만');
+  assert.equal((await p('/api/manual/remove', { id: line.id })).status, 200);
+  assert.equal((await p('/api/chat', { text: '안녕' })).status, 200);
+  st = await (await worker.fetch(req('/api/state', { headers: { cookie: c } }), e)).json();
+  assert.ok(!st.manual.roles.planner.some((l) => l.text === '질문은 하나만'));
+  assert.ok(st.chat.some((l) => l.author === 'ceo' && l.text === '안녕'));
+  // 수다 일은 목표 없이도 브릿지가 받아 간다
+  const claim = await worker.fetch(post('/api/bridge/claim', { name: 'm' }, { authorization: `Bearer ${BRIDGE}` }), e);
+  const { job } = await claim.json();
+  assert.equal(job.kind, 'chat');
+  assert.match(job.payload.manual, /안전 규칙/);
+});
+
+test('버전: 잠겨 있어도 버전만은 알려 주고, 화면 버전과 같다', async () => {
+  const fs = await import('node:fs');
+  const { APP_VERSION } = await import('../lib/version.js');
+  const r = await worker.fetch(req('/api/version'), env());
+  assert.equal(r.status, 200);
+  assert.deepEqual(await r.json(), { version: APP_VERSION });
+  const app = fs.readFileSync(new URL('../public/app.js', import.meta.url), 'utf8');
+  assert.match(app, new RegExp(`APP_VERSION = '${APP_VERSION.replace(/\./g, '\\.')}'`));
+});
+
+test('업데이트 모드면 브릿지가 새 일을 받지 않는다', async () => {
+  const e = env();
+  const setup = await worker.fetch(post('/api/auth/setup', { setupKey: SETUP, pin: '123456' }), e);
+  const cookie = cookieOf(setup);
+  await worker.fetch(post('/api/goals', { title: '목표', repo: 'clover' }, { cookie }), e);
+  assert.equal((await worker.fetch(post('/api/hold', { on: true }, { cookie }), e)).status, 200);
+  const auth = { authorization: `Bearer ${BRIDGE}` };
+  const held = await (await worker.fetch(post('/api/bridge/claim', { name: 'mac' }, auth), e)).json();
+  assert.deepEqual(held, { job: null, hold: true });
+  await worker.fetch(post('/api/hold', { on: false }, { cookie }), e);
+  const { job } = await (await worker.fetch(post('/api/bridge/claim', { name: 'mac' }, auth), e)).json();
+  assert.equal(job.kind, 'plan');
+});

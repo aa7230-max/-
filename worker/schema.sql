@@ -29,3 +29,7 @@ CREATE TABLE IF NOT EXISTS ledger (
   cost_usd REAL NOT NULL DEFAULT 0, duration_ms INTEGER NOT NULL DEFAULT 0, created_at INTEGER NOT NULL
 );
 CREATE INDEX IF NOT EXISTS ledger_goal ON ledger(goal_id);
+CREATE TABLE IF NOT EXISTS chat (
+  id TEXT PRIMARY KEY, author TEXT NOT NULL, text TEXT NOT NULL, created_at INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS chat_time ON chat(created_at);

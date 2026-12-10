@@ -32,10 +32,10 @@ export class D1Store {
     await this.q(`UPDATE ${table} SET ${keys.map((k) => `${k}=?`).join(',')} WHERE id=?`, ...vals, id).run();
   }
 
-  async insertCards(goalId, cards) {
+  async insertCards(goalId, cards, startSeq = 1) {
     await this.db.batch(cards.map((c, i) => this.q(
       'INSERT INTO cards(id,goal_id,seq,title,done_when,files,model,budget,status,attempts) VALUES(?,?,?,?,?,?,?,?,?,0)',
-      newId('c'), goalId, i + 1, c.title, c.done_when, JSON.stringify(c.files), c.model, c.budget, 'todo',
+      newId('c'), goalId, startSeq + i, c.title, c.done_when, JSON.stringify(c.files), c.model, c.budget, 'todo',
     )));
   }
   async listCards(goalId) { return (await this.q('SELECT * FROM cards WHERE goal_id=? ORDER BY seq', goalId).all()).results.map(parseCard); }
@@ -80,7 +80,26 @@ export class D1Store {
     return goalId ? this.q(`${sql} WHERE goal_id=?`, goalId).first() : this.q(sql).first();
   }
   async cardTokens(cardId) {
-    const r = await this.q('SELECT COALESCE(SUM(input_tokens+output_tokens+cache_write),0) t FROM ledger WHERE card_id=?', cardId).first();
+    const r = await this.q('SELECT COALESCE(SUM(input_tokens+output_tokens+cache_write+cache_read),0) t FROM ledger WHERE card_id=?', cardId).first();
+    return r ? r.t : 0;
+  }
+  async addChat({ author, text }) {
+    const m = { id: newId('m'), author, text, created_at: Date.now() };
+    await this.q('INSERT INTO chat(id,author,text,created_at) VALUES(?,?,?,?)', m.id, author, text, m.created_at).run();
+    return m;
+  }
+  async listChat(limit = 50) {
+    return (await this.q('SELECT * FROM chat ORDER BY created_at DESC, rowid DESC LIMIT ?', limit).all()).results.reverse();
+  }
+  async requeueClaimed() {
+    const r = await this.q("UPDATE jobs SET status='queued' WHERE status='claimed'").run();
+    return (r.meta && r.meta.changes) || 0;
+  }
+  async listIdeas(limit = 12) {
+    return (await this.q("SELECT * FROM chat WHERE author LIKE 'idea:%' ORDER BY created_at DESC, rowid DESC LIMIT ?", limit).all()).results;
+  }
+  async kindTokensSince(kind, since) {
+    const r = await this.q('SELECT COALESCE(SUM(input_tokens+output_tokens+cache_write+cache_read),0) t FROM ledger WHERE kind=? AND created_at>=?', kind, since).first();
     return r ? r.t : 0;
   }
   async ledgerRows(goalId) { return (await this.q('SELECT * FROM ledger WHERE goal_id=? ORDER BY created_at', goalId).all()).results; }

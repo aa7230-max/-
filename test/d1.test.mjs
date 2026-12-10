@@ -51,11 +51,11 @@ test('D1 저장소로 전체 흐름', { skip: !Miniflare && 'miniflare 없음' }
     assert.equal(job.kind, 'record');
     await handleResult(s, job, { ok: true, result: { summary: '끝' }, usage: {} });
 
-    assert.equal((await s.getGoal(goal.id)).status, 'done');
+    assert.equal((await s.getGoal(goal.id)).status, 'review', '기록이 끝나면 대표 확인 대기');
     const t = await s.ledgerTotals(goal.id);
     assert.equal(t.calls, 4);
     assert.equal(t.cache_read, 9000);
-    assert.equal(await s.cardTokens(cards[0].id), 600);
+    assert.equal(await s.cardTokens(cards[0].id), 9600); // 개발 500+50+9000(cache_read) + 검수 50
     const notes = await s.listNotes(goal.id);
     assert.equal(notes.at(-1).from_role, 'recorder');
     assert.equal((await s.listGoals()).length, 1);

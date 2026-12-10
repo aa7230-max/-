@@ -1,0 +1,90 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex, nofollow">
+  <title>쇼케이스 — 클로드 오피스</title>
+  <link rel="stylesheet" href="/styles.css">
+  <style>
+    .showcase { max-width: 1080px; margin: 0 auto; padding: 1rem; }
+    .showcase .top { border: 0; padding: .8rem 0; }
+    .showcase h1 { font-size: 1.4rem; }
+    .showcase .lede { color: var(--muted); font-size: .9rem; margin: .2rem 0 1.2rem; }
+    .showcase-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: .8rem; }
+    .show-card { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 1rem; display: grid; gap: .5rem; align-content: start; }
+    .show-card h2 { font-size: 1.05rem; }
+    .show-card p { margin: 0; font-size: .88rem; color: var(--muted); }
+    .show-card .tag { font-size: .75rem; padding: .15rem .5rem; border-radius: 999px; border: 1px solid var(--line); color: var(--muted); width: fit-content; }
+    .show-card a.repo { color: var(--accent); font-size: .85rem; overflow-wrap: anywhere; }
+    .show-nav { display: flex; gap: .5rem; flex-wrap: wrap; }
+    .show-nav a { color: var(--ink); font-size: .85rem; }
+  </style>
+</head>
+<body>
+  <main class="showcase">
+    <header class="top">
+      <h1>🏢 회사 쇼케이스</h1>
+      <nav class="show-nav" aria-label="오피스 이동">
+        <a href="/">← 오피스로 돌아가기</a>
+        <a href="/lab.html">🧪 시뮬레이션실</a>
+      </nav>
+    </header>
+    <p class="lede">회사가 만든 프로젝트와 앱 모음입니다. 설명은 저장소 이름에서 알 수 있는 범위만 적었습니다.
+      자세한 기능과 최신 상태는 각 GitHub 저장소에서 확인하세요.</p>
+
+    <div class="showcase-grid">
+      <article class="show-card">
+        <span class="tag">Android · 홈 앱</span>
+        <h2>Grum-home</h2>
+        <p>가벼운 안드로이드 홈(런처) 앱.</p>
+        <a class="repo" href="https://github.com/aa7230-max/Grum-home" target="_blank" rel="noopener">github.com/aa7230-max/Grum-home ↗</a>
+      </article>
+
+      <article class="show-card">
+        <span class="tag">프로젝트</span>
+        <h2>Sward_world</h2>
+        <p>Sward_world 프로젝트 저장소입니다.</p>
+        <a class="repo" href="https://github.com/aa7230-max/Sward_world" target="_blank" rel="noopener">github.com/aa7230-max/Sward_world ↗</a>
+      </article>
+
+      <article class="show-card">
+        <span class="tag">게임</span>
+        <h2>farm-village</h2>
+        <p>농장 마을을 다룬 게임 프로젝트 저장소입니다.</p>
+        <a class="repo" href="https://github.com/aa7230-max/farm-village" target="_blank" rel="noopener">github.com/aa7230-max/farm-village ↗</a>
+      </article>
+
+      <article class="show-card">
+        <span class="tag">프로젝트</span>
+        <h2>dandab-card</h2>
+        <p>카드와 관련된 프로젝트 저장소입니다.</p>
+        <a class="repo" href="https://github.com/aa7230-max/dandab-card" target="_blank" rel="noopener">github.com/aa7230-max/dandab-card ↗</a>
+      </article>
+
+      <article class="show-card">
+        <span class="tag">실험실</span>
+        <h2>vocal-tract-lab</h2>
+        <p>성도(발성 기관)와 관련된 실험실 프로젝트 저장소입니다.</p>
+        <a class="repo" href="https://github.com/aa7230-max/vocal-tract-lab" target="_blank" rel="noopener">github.com/aa7230-max/vocal-tract-lab ↗</a>
+      </article>
+
+      <article class="show-card">
+        <span class="tag">게임</span>
+        <h2>Farm-game</h2>
+        <p>농장 게임 프로젝트 저장소입니다.</p>
+        <a class="repo" href="https://github.com/aa7230-max/Farm-game" target="_blank" rel="noopener">github.com/aa7230-max/Farm-game ↗</a>
+      </article>
+
+      <article class="show-card">
+        <span class="tag">오피스</span>
+        <h2>NND 오피스</h2>
+        <p>이 오피스(클로드 오피스) 자체의 저장소입니다.</p>
+        <a class="repo" href="https://github.com/aa7230-max/-" target="_blank" rel="noopener">github.com/aa7230-max/- ↗</a>
+      </article>
+    </div>
+
+    <p class="hint" style="margin-top:1.2rem">새 프로젝트가 생기면 이 페이지에 카드를 한 장씩 추가하면 됩니다.</p>
+  </main>
+</body>
+</html>
