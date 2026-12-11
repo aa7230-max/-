@@ -1,0 +1,48 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex, nofollow">
+  <title>대표 브리핑 · 클로드 오피스</title>
+  <link rel="stylesheet" href="/styles.css">
+</head>
+<body>
+  <main class="briefing-page">
+    <header class="top">
+      <h1>📣 대표 브리핑</h1>
+      <nav class="ext-links" aria-label="바깥 화면">
+        <a href="/" rel="noopener">🏢 오피스로 돌아가기</a>
+        <a href="/sketch.html" rel="noopener">✏️ 스케치판</a>
+      </nav>
+    </header>
+    <p class="hint">아이디어(스케치) → 기획·개발(웹 미리보기) → 대표 브리핑. 글 보고서 대신 직접 보고 만져볼 수 있는 페이지로 설득해요.</p>
+    <div id="briefing-stages" class="bstages" aria-label="브리핑 단계"></div>
+    <div id="briefing-keys" class="keys"></div>
+    <section class="card-box">
+      <h2>🌐 기획·개발 미리보기 <small class="hint">살아 있는 웹 페이지 — 눌러 볼 수 있어요</small></h2>
+      <iframe id="briefing-preview" title="브리핑 미리보기" sandbox="allow-scripts" style="width:100%;min-height:420px;border:2px solid #e8dcc3;border-radius:12px;background:#fff"></iframe>
+    </section>
+    <section class="split">
+      <div class="card-box">
+        <h2>✏️ Before — 아이디어 밑그림</h2>
+        <div id="briefing-before"></div>
+      </div>
+      <div class="card-box">
+        <h2>✅ After — 다 된 결과</h2>
+        <div id="briefing-after"></div>
+      </div>
+    </section>
+    <section class="card-box">
+      <h2>☀️ 오늘 스탠드업 회의록</h2>
+      <pre id="briefing-minutes" class="pre">불러오는 중…</pre>
+    </section>
+    <section class="card-box">
+      <h2>👑 대표 결정</h2>
+      <div id="briefing-actions" class="row"></div>
+      <p class="hint">브리핑은 대표석에서도 열 수 있어요 — 보고서가 오면 [📣 브리핑으로 보기]를 눌러 주세요.</p>
+    </section>
+  </main>
+  <script type="module" src="/briefing.js"></script>
+</body>
+</html>

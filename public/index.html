@@ -59,6 +59,8 @@
       </div>
       <h1>🏢 클로드 오피스</h1>
       <nav class="ext-links" aria-label="바깥 화면">
+        <a href="/sketch.html" target="_blank" rel="noopener">스케치판 ↗</a>
+        <a href="/briefing.html" target="_blank" rel="noopener">브리핑 ↗</a>
         <a href="/showcase.html" target="_blank" rel="noopener">쇼케이스 ↗</a>
         <a href="/lab.html" target="_blank" rel="noopener">시뮬레이션실 ↗</a>
       </nav>
@@ -89,6 +91,8 @@
             <button type="button" class="mini ghost" data-tab-link="manual">📒 매뉴얼</button>
             <button type="button" class="mini ghost" data-tab-link="company">👥 회사</button>
             <button type="button" class="mini ghost" data-tab-link="settings">⚙️ 설정</button>
+            <a href="/sketch.html" target="_blank" rel="noopener">스케치판 ↗</a>
+            <a href="/briefing.html" target="_blank" rel="noopener">브리핑 ↗</a>
             <a href="/showcase.html" target="_blank" rel="noopener">쇼케이스 ↗</a>
             <a href="/lab.html" target="_blank" rel="noopener">시뮬레이션실 ↗</a>
           </div>
@@ -130,6 +134,11 @@
         <div class="card-box">
           <h2>📊 실시간 진행표 <small class="hint">4단계 큰 흐름으로 묶어서 보여요 · 생각 %는 추정치</small></h2>
           <p id="today-strip" class="today-strip" aria-live="polite"></p>
+          <div class="row" role="group" aria-label="진행표 보기 방식">
+            <button type="button" id="pipeline-toggle" class="mini" aria-pressed="false">🗺️ 지도로 보기</button>
+            <span class="hint">지도는 큰 흐름만 보여요. 자세한 숫자는 표에서 봐요.</span>
+          </div>
+          <div id="flowmap-box" class="flowmap-box hidden" aria-label="워크플로 지도"></div>
           <div class="table-wrap"><table class="pipeline">
             <thead><tr><th>요청</th><th>단계</th><th>지금 카드</th><th>누가 무엇을</th><th>진척</th></tr></thead>
             <tbody id="pipeline"></tbody>
@@ -177,6 +186,7 @@
         <div class="card-box">
           <h2>💡 아이디어 보드</h2>
           <ul id="ideas" class="ideas" aria-label="회의에서 나온 아이디어"></ul>
+          <div id="aidraw-box" class="aidraw-box" aria-label="AI가 그려주는 마인드맵"></div>
         </div>
         <div class="split">
           <div class="card-box">
@@ -226,12 +236,19 @@
       <div class="card-box">
         <h2>⚙️ 설정</h2>
         <form id="settings-form">
-          <label>서버 기준 URL <input id="settings-base" type="url" inputmode="url" placeholder="예: https://nnd-office.seacat.workers.dev" aria-label="서버 기준 URL"></label>
+          <label>서버 기준 URL <input id="settings-base" type="url" inputmode="url" placeholder="예: https://claude-office.seacat.workers.dev" aria-label="서버 기준 URL"></label>
           <p id="settings-base-hint" class="hint"></p>
           <button type="submit">저장</button>
         </form>
         <p id="settings-msg" class="msg" role="alert"></p>
         <p id="settings-note" class="hint"></p>
+      </div>
+      <div class="card-box">
+        <h2>🔌 AI 연결 <small class="hint">실연결만 "연결됨"으로 보여요 — 배선 안 된 건 "연결 대기"예요</small></h2>
+        <p class="hint">맥 브릿지(Claude Code CLI)만 실제로 연결돼 있어요. 나머지는 키를 등록해도 배선이 따로 필요해요.</p>
+        <ul id="providers-list" class="links"></ul>
+        <div class="row"><button type="button" id="providers-reconnect" class="mini">🔄 전체 재연결</button></div>
+        <p id="providers-msg" class="msg" role="alert"></p>
       </div>
       <div class="card-box">
         <h2>🔌 커넥터 승인</h2>

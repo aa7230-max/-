@@ -124,7 +124,7 @@ test('잘못된 입력과 기획 결과는 거부', async () => {
   await assert.rejects(createGoal(s, { title: '', repo: 'r' }), /목표/);
   await assert.rejects(createGoal(s, { title: 'x', repo: '../etc' }), /저장소/);
   assert.throws(() => normalizePlan({ cards: [] }, 1000), /카드가 없/);
-  assert.equal(normalizePlan({ cards: Array.from({ length: 20 }, (_, i) => ({ title: `t${i}`, files: ['a', 'b', 'c', 'd', 'e'] })) }, 1000).length, 8);
+  assert.equal(normalizePlan({ cards: Array.from({ length: 20 }, (_, i) => ({ title: `t${i}`, files: ['a', 'b', 'c', 'd', 'e'] })) }, 1000).length, 12, '작은 카드 규칙: 최대 12장 (파일 5개짜리 카드는 2개씩 쪼개진다)');
   const goal = await createGoal(s, { title: 'x', repo: 'r' });
   await finish(s, 'plan', { ok: true, result: { nonsense: 1 }, usage: usage() });
   assert.equal((await s.getGoal(goal.id)).status, 'failed');

@@ -1,7 +1,10 @@
 // 클로드 오피스 화면 — 프레임워크 없이, 2.5초마다 상태를 받아 다시 그린다.
 import { OfficeScene, STAFF } from './office3d.js';
+import { renderFlowMap } from './flowmap.js';
+import { groupThreadMessages, threadsHTML } from './threads.js';
+import { planMindMap, renderAiDraw } from './ai-draw.js';
 
-export const APP_VERSION = '0.3.0'; // lib/version.js 와 같아야 함
+export const APP_VERSION = '0.4.0'; // lib/version.js 와 같아야 함
 
 const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -196,6 +199,7 @@ function renderCeo() {
         <p class="hint">브랜치 <code>${esc(d.branch)}</code>${d.preview_url ? ` · <a href="${esc(d.preview_url)}" target="_blank" rel="noopener">미리보기 열기 ↗</a>` : ''}</p>
         ${d.missing.length ? `<p class="warn-text">⚠️ 전달 빠짐: ${esc(d.missing.join(' · '))} — 대표에게 가기 전에 채워 주세요.</p>` : '<p class="hint">브랜치·확인 방법·요약이 다 있어요.</p>'}</div>`);
     }
+    parts.push(`<p><a href="/briefing.html?goal=${esc(g.id)}" target="_blank" rel="noopener">📣 브리핑으로 보기 ↗</a> <small class="hint">스케치 → 미리보기 → 핵심 3줄을 한 화면에</small></p>`);
     // 무거운 일 인계: Pickle은 지금, Claude Code는 오늘 저녁 토큰 복귀 후
     if (g.status === 'review') {
       parts.push(`<div class="row"><button data-ceo="handoff-pickle" class="ghost">🔀 Pickle에게 무거운 작업 인계</button><button data-ceo="handoff-code" class="ghost" title="오늘 저녁 토큰 복귀 후">⏳ Claude Code 인계 (오늘 저녁 이후)</button></div>
@@ -314,25 +318,34 @@ function renderChat() {
   chatSeen = key;
   const list = $('chat');
   const atBottom = list.scrollHeight - list.scrollTop - list.clientHeight < 30;
-  list.innerHTML = (off ? '<li class="offline">🔌 맥 브릿지가 꺼져 있어요. 맥에서 브릿지를 켜야 직원들이 대답해요.</li>' : '') + (log.slice(-40).map((m) => {
-    const me = m.author === 'ceo';
-    if (String(m.author).startsWith('idea:')) {
-      const by = CHAT_WHO[m.author.slice(5)] || '';
-      return `<li class="idea-line">💡 <b>${by}의 아이디어</b> ${esc(m.text)} <button class="mini" data-idea-text="${esc(m.text)}">목표로</button></li>`;
-    }
-    const staff = !me && m.author !== 'system' && m.author !== 'secretary';
-    return `<li class="${me ? 'me' : ''}"><b>${CHAT_WHO[m.author] || esc(m.author)}</b> ${esc(m.text)}${staff ? ` <button class="mini ghost" data-idea="${esc(m.id)}" aria-label="이 말을 요청 칸으로">💡 목표로</button> <button class="mini ghost" data-pin="${esc(m.id)}" aria-label="이 말을 아이디어 칠판에 붙이기">📌</button>` : ''}</li>`;
-  }).join('') + (typing ? `<li class="hint">✍️ ${typing} 입력 중…</li>` : (thinking ? '<li class="hint">직원들이 생각하는 중…</li>' : ''))
-    || '<li class="hint">아직 조용해요. 말을 걸거나 [직원끼리 수다]를 눌러 보세요.</li>');
+  // 토론 스레드로 묶어 보여준다 (질문→논의→다듬기→결정). 결정된 아이디어만 목표 후보 표시.
+  const decidedIds = new Set((state.threads || []).filter((t) => t.decided).flatMap((t) => (t.decision && t.decision.what ? [t.decision.what] : [])));
+  const groups = groupThreadMessages(log.slice(-40));
+  const whoName = (a) => CHAT_WHO[a] || a;
+  list.innerHTML = (off ? '<li class="offline">🔌 맥 브릿지가 꺼져 있어요. 맥에서 브릿지를 켜야 직원들이 대답해요.</li>' : '')
+    + threadsHTML(groups, { who: whoName, decidedIds })
+    + (typing ? `<li class="hint">✍️ ${typing} 입력 중…</li>` : (thinking ? '<li class="hint">직원들이 생각하는 중…</li>' : ''))
+    || '<li class="hint">아직 조용해요. 말을 걸거나 [직원끼리 수다]를 눌러 보세요.</li>';
   if (atBottom) list.scrollTop = list.scrollHeight;
 }
 
 function renderIdeas() {
   const ideas = state.ideas || [];
-  $('ideas').innerHTML = ideas.map((m) => `<li><span>💡 ${esc(m.text)} <small class="hint">${CHAT_WHO[String(m.author).slice(5)] || ''}</small></span>
-    <button class="mini" data-idea-text="${esc(m.text)}">목표로</button></li>`).join('')
+  const decidedIds = new Set((state.threads || []).filter((t) => t.decided).flatMap((t) => (t.decision && t.decision.what ? [t.decision.what] : [])));
+  $('ideas').innerHTML = ideas.map((m) => `<li><span>💡 ${esc(m.text)} <small class="hint">${CHAT_WHO[String(m.author).slice(5)] || ''}</small>${decidedIds.has(m.text) ? ' <span class="stage-chip decided">✅ 결정됨 — 목표 후보</span>' : ''}</span>
+    <button class="mini" data-idea-text="${esc(m.text)}">목표로</button> <button class="mini ghost" data-aidraw="${esc(m.text)}">▶ AI가 그려주기</button></li>`).join('')
     || '<li class="hint">아직 없어요. 직원 회의에서 구체적인 일감이 나오면 여기와 사무실 칠판에 붙어요.</li>';
 }
+let aidrawCtl = null;
+document.addEventListener('click', (e) => {
+  const b = e.target.closest('button[data-aidraw]');
+  if (!b) return;
+  const box = $('aidraw-box');
+  if (aidrawCtl) aidrawCtl.destroy();
+  const plan = planMindMap({ title: b.dataset.aidraw, description: b.dataset.aidraw, byName: 'Muse' });
+  aidrawCtl = renderAiDraw(box, plan, { autoplay: true });
+  box.scrollIntoView({ block: 'nearest' });
+});
 
 // ── 실시간 진행표 ──
 // 8단계(기획·승인·개발·시험·검수·보고서·대표 확인·완료)를 4단계 큰 흐름으로 묶어 보여준다
@@ -353,6 +366,11 @@ function renderPipeline() {
   $('today-strip').innerHTML = total
     ? `오늘 현황 <b>(실측 · 지금 기준)</b>: 완료 카드 ${fmt(done)}장 · 진행 중 ${running}건 · 대기 ${waiting}장`
     : '오늘 현황 <b>(실측)</b>: 아직 카드가 없어요. 위에서 일을 맡기면 숫자가 생겨요.';
+  // 지도 보기: 켜져 있으면 지도를 그리고, 표는 그대로 둔다 (표가 기본값·대체 수단)
+  if (flowmapOn) {
+    if (flowmapCtl) flowmapCtl.destroy();
+    flowmapCtl = renderFlowMap($('flowmap-box'), rows);
+  }
   $('pipeline').innerHTML = rows.map((p) => {
     const ph = phaseOf(p.step);
     const steps = PHASES.map((n, i) => `<span class="step ${i < ph ? 'past' : ''} ${i === ph ? (p.stuck ? 'now stuck' : 'now') : ''}">${n}</span>`).join('<span class="arrow" aria-hidden="true">›</span>');
@@ -398,6 +416,16 @@ function renderWho() {
 }
 setInterval(() => { if (!document.hidden) { renderWho(); if (state) renderPipeline(); } }, 1000);
 
+let flowmapOn = false;
+let flowmapCtl = null;
+$('pipeline-toggle').addEventListener('click', () => {
+  flowmapOn = !flowmapOn;
+  $('pipeline-toggle').setAttribute('aria-pressed', String(flowmapOn));
+  $('pipeline-toggle').textContent = flowmapOn ? '📋 표로 보기' : '🗺️ 지도로 보기';
+  $('flowmap-box').classList.toggle('hidden', !flowmapOn);
+  if (flowmapOn && state) renderPipeline();
+  else if (flowmapCtl) { flowmapCtl.destroy(); flowmapCtl = null; }
+});
 $('pipeline').addEventListener('click', (e) => {
   const tr = e.target.closest('tr[data-goal]');
   if (!tr) return;
@@ -484,9 +512,45 @@ function renderCompany() {
   if (iv) $('proposal').textContent = `📋 비서 제안: ${iv.team.join(' · ')} — ${iv.why}`;
 }
 
+async function renderProviders() {
+  const box = $('providers-list');
+  if (!box) return;
+  if ($('tab-settings').classList.contains('hidden')) return; // 설정 탭을 보고 있을 때만 상태를 새로 확인한다 (2.5초마다 부르지 않음)
+  try {
+    const { providers } = await api('/api/providers/status');
+    box.innerHTML = providers.map((p) => `<li><b>${esc(p.name)}</b>
+      <span class="conn-status ${p.status === 'connected' ? 'approved' : p.status === 'waiting' ? 'rejected' : 'pending'}">${esc(p.label)}</span>
+      <small class="hint">${esc(p.detail || '')}</small>
+      <button type="button" class="mini ghost" data-provider-reconnect="${esc(p.key)}">↻ 재연결</button></li>`).join('');
+  } catch {
+    box.innerHTML = '<li class="hint">연결 상태를 확인할 수 없어요.</li>';
+  }
+}
+$('providers-list').addEventListener('click', async (e) => {
+  const b = e.target.closest('[data-provider-reconnect]');
+  if (!b) return;
+  b.disabled = true;
+  try {
+    const r = await post('/api/providers/reconnect', { key: b.dataset.providerReconnect });
+    $('providers-msg').textContent = r.label || '';
+    renderProviders();
+  } catch (err) { $('providers-msg').textContent = err.message; }
+  b.disabled = false;
+});
+$('providers-reconnect').addEventListener('click', async (e) => {
+  e.target.disabled = true;
+  try {
+    const { providers } = await post('/api/providers/reconnect', {});
+    const done = providers.filter((p) => p.ok).length;
+    $('providers-msg').textContent = `전체 재연결: ${done}/${providers.length}개 실연결 확인됨. 나머지는 연결 대기예요.`;
+    renderProviders();
+  } catch (err) { $('providers-msg').textContent = err.message; }
+  e.target.disabled = false;
+});
+
 // ── 설정: 서버 기준 URL + 링크 모음 ──
 // /api/state 응답의 state.settings(base_url, links)를 읽고, 설정 API가 없으면
-// POST /api/settings 가 404가 나므로 localStorage('nnd-settings-v1')에 임시 저장한다.
+// 설정은 서버 settings 키에 저장한다. 서버에 닿지 않을 때만 이 브라우저에만 임시 저장한다.
 let settingsCache = null;
 function loadSettings() {
   const srv = state && state.settings;
@@ -500,7 +564,7 @@ function loadSettings() {
     return settingsCache;
   }
   try {
-    const raw = JSON.parse(localStorage.getItem('nnd-settings-v1') || 'null');
+    const raw = JSON.parse(localStorage.getItem('claude-office-settings-v1') || 'null');
     if (raw) {
       settingsCache = {
         base_url: raw.base_url || '', links: Array.isArray(raw.links) ? raw.links : [],
@@ -526,7 +590,7 @@ async function saveSettings(s) {
     s.local = false;
     $('settings-msg').textContent = '서버에 저장했어요';
   } catch {
-    localStorage.setItem('nnd-settings-v1', JSON.stringify(body));
+    localStorage.setItem('claude-office-settings-v1', JSON.stringify(body));
     s.local = true;
     $('settings-msg').textContent = '서버 설정 API가 아직 없어서 이 브라우저에만 저장했어요';
   }
@@ -644,7 +708,11 @@ function renderTop() {
   el.textContent = b ? `맥 ${b.name}: ${st.label} · 명령 실행 ${b.allowShell ? '켜짐' : '꺼짐'}` : '브릿지 오프라인';
   const t = state.totals.all;
   // 서버 장부(BILLABLE)와 같은 기준: 입력+출력+캐시 저장+캐시 재사용을 모두 센다
-  $('totals').textContent = `토큰 ${fmt(t.input_tokens + t.output_tokens + t.cache_write + t.cache_read)} · ${fmt(t.calls)}번`;
+  const m = state.tokenMeter;
+  $('totals').textContent = `토큰 ${fmt(t.input_tokens + t.output_tokens + t.cache_write + t.cache_read)} · ${fmt(t.calls)}번`
+    + (m && m.avgPerCard ? ` · 카드당 평균 ${fmt(m.avgPerCard)}` : '')
+    + (m && m.chatLimit ? ` · 오늘 수다 ${fmt(m.chatUsed)}/${fmt(m.chatLimit)}` : '');
+  $('totals').title = (m && m.hint) ? m.hint : '토큰 장부 합계';
   $('repo-list').innerHTML = (b ? b.repos : []).map((r) => `<option value="${esc(r)}">`).join('');
   if (!$('goal-repo').value && b && b.repos.length === 1) $('goal-repo').value = b.repos[0];
 }
@@ -717,7 +785,9 @@ function renderBoard() {
       <div class="meta">${esc(c.model)} · ${c.files.map(esc).join(', ') || '파일 지정 없음'}${c.attempts ? ` · 실패 ${c.attempts}` : ''}${c.status === 'ask_model' ? ' · 🙋 허락 대기' : ''}</div>
       <div class="meta">${fmt(spent)} / ${fmt(c.budget)} 토큰</div><div class="bar"><span data-pct="${Math.min(100, Math.round((spent / c.budget) * 100))}"></span></div>
       ${c.feedback ? `<div class="meta">↩ ${esc(c.feedback.slice(0, 140))}</div>` : ''}
-      ${c.status === 'review' ? `<button type="button" class="mini ghost" data-requeue="${esc(c.id)}">🔍 검수 다시 요청</button>` : ''}</div>`;
+      ${c.status === 'review' ? `<button type="button" class="mini ghost" data-requeue="${esc(c.id)}">🔍 검수 다시 요청</button>` : ''}
+      ${['todo', 'blocked', 'ask_model'].includes(c.status) && c.files.length > 2 ? `<button type="button" class="mini ghost" data-split="${esc(c.id)}" title="파일이 많아서 작은 카드로 쪼개요">✂️ 작게 쪼개기</button>` : ''}
+      <button type="button" class="mini ghost" data-issue="${esc(c.id)}" data-issue-title="${esc(`카드 ${c.seq}. ${c.title}`)}">📋 이슈로 등록</button></div>`;
   }).join('')}</div>`).join('') : empty);
   // CSP 때문에 style 속성 대신 CSSOM 으로 막대 길이를 정한다
   board.querySelectorAll('.bar span').forEach((s) => {
@@ -729,6 +799,25 @@ function renderBoard() {
 $('board').addEventListener('click', async (e) => {
   const sug = e.target.closest('[data-suggest]');
   if (sug) { $('goal-title').value = sug.dataset.suggest; $('goal-title').focus(); $('goal-title').scrollIntoView({ block: 'center' }); return; }
+  const sp = e.target.closest('[data-split]');
+  if (sp) {
+    sp.disabled = true;
+    try {
+      const r = await post(`/api/cards/${sp.dataset.split}/split`, {});
+      toast(r.ok ? `작은 카드 ${r.pieces}장으로 쪼갰어요` : (r.reason || '더 쪼갤 수 없어요'));
+      refresh();
+    } catch (err) { toast(err.message); sp.disabled = false; }
+    return;
+  }
+  const is = e.target.closest('[data-issue]');
+  if (is) {
+    is.disabled = true;
+    try {
+      const r = await post('/api/github/issues', { repo: state.goal ? state.goal.repo : '', title: is.dataset.issueTitle, body: `클로드 오피스 카드 ${is.dataset.issue} — ${state.goal ? state.goal.title : ''}` });
+      toast(r.created ? `이슈 #${r.number}를 만들었어요` : `이미 있는 이슈 #${r.number}예요`);
+    } catch (err) { toast(err.message); is.disabled = false; }
+    return;
+  }
   const rq = e.target.closest('[data-requeue]');
   if (rq) {
     rq.disabled = true;
@@ -839,7 +928,7 @@ async function refresh() {
     return;
   }
   sync.busy = false;
-  renderTop(); renderNext(); renderGoalBar(); renderCeo(); renderBoard(); renderNotes(); renderLedger(); renderStaff(); renderChat(); renderIdeas(); renderPipeline(); renderWho(); renderManual(); renderCompany(); renderSettings(); renderStandup();
+  renderTop(); renderNext(); renderGoalBar(); renderCeo(); renderBoard(); renderNotes(); renderLedger(); renderStaff(); renderChat(); renderIdeas(); renderPipeline(); renderWho(); renderManual(); renderCompany(); renderSettings(); renderStandup(); renderProviders();
   syncScene();
   renderSync();
   if (!state.interview && !$('interview').open && !sync.update) $('interview').showModal();

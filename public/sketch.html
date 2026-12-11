@@ -1,0 +1,178 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex, nofollow">
+  <title>스케치판 · 클로드 오피스</title>
+  <link rel="stylesheet" href="/styles.css">
+  <style>
+    .sketch-page { max-width: 960px; margin: 0 auto; padding: 1rem; }
+    .sketch-paper { background: #fffdf7; border: 2px dashed #d8c9a8; border-radius: 14px; padding: 8px; }
+    #sketch-canvas { width: 100%; height: 420px; display: block; touch-action: none; cursor: crosshair;
+      background-image: radial-gradient(circle, #e8dcc3 1px, transparent 1px); background-size: 22px 22px; }
+    .sketch-tools { display: flex; flex-wrap: wrap; gap: .4rem; align-items: center; margin: .6rem 0; }
+    .sketch-tools button[aria-pressed="true"] { outline: 2px solid #d97757; }
+    .swatch { width: 26px; height: 26px; border-radius: 50%; border: 2px solid #fff; box-shadow: 0 0 0 1px #c9bfa9; cursor: pointer; }
+    .swatch[aria-pressed="true"] { box-shadow: 0 0 0 2px #d97757; }
+    .aidraw-box { margin-top: 1rem; }
+  </style>
+</head>
+<body>
+  <main class="sketch-page">
+    <header class="top">
+      <h1>✏️ 스케치판</h1>
+      <nav class="ext-links" aria-label="바깥 화면">
+        <a href="/" rel="noopener">🏢 오피스로 돌아가기</a>
+        <a href="/briefing.html" rel="noopener">📣 브리핑</a>
+      </nav>
+    </header>
+    <p class="hint">아이디어를 펜으로 쓱 그려 보세요. 밑그림은 브리핑에 그대로 실리고, 아이디어 칠판에도 붙일 수 있어요.</p>
+    <div class="sketch-tools" role="toolbar" aria-label="그리기 도구">
+      <button type="button" data-tool="pen" aria-pressed="true">✏️ 펜</button>
+      <button type="button" data-tool="highlighter" aria-pressed="false">🖍️ 형광펜</button>
+      <button type="button" data-tool="memo" aria-pressed="false">📝 손글씨 메모</button>
+      <button type="button" data-tool="arrow" aria-pressed="false">➡️ 화살표</button>
+      <button type="button" data-tool="eraser" aria-pressed="false">🧽 지우개</button>
+      <button type="button" data-tool="stamp" aria-pressed="false">📱 폰 틀 도장</button>
+      <span class="swatches" id="swatches" aria-label="색"></span>
+      <button type="button" id="sk-undo">↩ 되돌리기</button>
+      <button type="button" id="sk-redo">↪ 다시</button>
+      <button type="button" id="sk-clear" class="ghost">🧹 지우기</button>
+    </div>
+    <div class="sketch-paper">
+      <canvas id="sketch-canvas" aria-label="스케치 캔버스"></canvas>
+    </div>
+    <div class="row" style="margin-top:.6rem">
+      <input id="sk-title" maxlength="80" placeholder="스케치 제목 (예: 홈 화면 밑그림)" aria-label="스케치 제목" style="flex:1">
+      <button type="button" id="sk-save">💾 저장</button>
+      <button type="button" id="sk-png">🖼️ PNG로 받기</button>
+      <button type="button" id="sk-idea">💡 아이디어로 저장</button>
+      <button type="button" id="sk-draw">▶ AI가 그려주기</button>
+    </div>
+    <p id="sk-msg" class="msg" role="alert"></p>
+    <div class="card-box">
+      <h2>💾 저장한 스케치</h2>
+      <ul id="sk-list" class="links"></ul>
+    </div>
+    <div class="card-box aidraw-box">
+      <h2>🎬 AI가 그려주는 마인드맵 <small class="hint">토큰 추가 소모 없음 — 아이디어 글만으로 그려요</small></h2>
+      <div class="row">
+        <input id="sk-idea-text" maxlength="200" placeholder="아이디어 한 줄 (예: 할 일을 다 체크하면 칭찬 스티커)" aria-label="아이디어 한 줄" style="flex:1">
+        <button type="button" id="sk-draw2">▶ 그리기 시작</button>
+      </div>
+      <div id="sk-aidraw"></div>
+    </div>
+  </main>
+  <script type="module">
+    import { mountSketchPad, SKETCH_COLORS, sketchToPNGDataURL, normalizeStrokes } from './sketch.js';
+    import { planMindMap, renderAiDraw } from './ai-draw.js';
+
+    const $ = (id) => document.getElementById(id);
+    const params = new URLSearchParams(location.search);
+    const msg = (t) => { $('sk-msg').textContent = t; };
+    let currentId = params.get('sketch') || '';
+    let strokes = [];
+    let aidrawCtl = null;
+
+    const pad = mountSketchPad($('sketch-canvas'), {
+      onChange: (s) => { strokes = s; },
+      onMemoRequest: (p) => {
+        const text = prompt('손글씨 메모를 적어 주세요');
+        if (text && text.trim()) pad.addMemo(p, text.trim());
+      },
+    });
+
+    // 도구 버튼
+    document.querySelectorAll('[data-tool]').forEach((b) => {
+      b.addEventListener('click', () => {
+        pad.setTool(b.dataset.tool);
+        document.querySelectorAll('[data-tool]').forEach((x) => x.setAttribute('aria-pressed', String(x === b)));
+      });
+    });
+    // 색상
+    $('swatches').innerHTML = SKETCH_COLORS.map((c, i) => `<button type="button" class="swatch" data-c="${c}" style="background:${c}" aria-label="색 ${c}" aria-pressed="${i === 0}"></button>`).join('');
+    $('swatches').addEventListener('click', (e) => {
+      const b = e.target.closest('[data-c]');
+      if (!b) return;
+      pad.setColor(b.dataset.c);
+      document.querySelectorAll('.swatch').forEach((x) => x.setAttribute('aria-pressed', String(x === b)));
+    });
+    $('sk-undo').addEventListener('click', () => pad.undo());
+    $('sk-redo').addEventListener('click', () => pad.redo());
+    $('sk-clear').addEventListener('click', () => { if (confirm('스케치를 다 지울까요?')) pad.clear(); });
+
+    async function api(path, opts = {}) {
+      const res = await fetch(path, { credentials: 'same-origin', headers: { 'content-type': 'application/json' }, ...opts });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data.error || `오류 ${res.status}`);
+      return data;
+    }
+    async function refreshList() {
+      try {
+        const { sketches } = await api('/api/sketches');
+        $('sk-list').innerHTML = (sketches || []).map((s) => `<li><button type="button" class="mini" data-load="${s.id}">${s.title || s.id}</button> <small class="hint">${new Date(s.updatedAt).toLocaleString('ko-KR')}</small> <button type="button" class="mini ghost" data-del="${s.id}">삭제</button></li>`).join('')
+          || '<li class="hint">아직 저장한 스케치가 없어요.</li>';
+      } catch { $('sk-list').innerHTML = '<li class="hint">잠겨 있으면 먼저 오피스에서 PIN으로 들어가 주세요.</li>'; }
+    }
+    $('sk-list').addEventListener('click', async (e) => {
+      const load = e.target.closest('[data-load]');
+      const del = e.target.closest('[data-del]');
+      if (load) {
+        try {
+          const sk = await api(`/api/sketches/${encodeURIComponent(load.dataset.load)}`);
+          currentId = sk.id; $('sk-title').value = sk.title || '';
+          pad.setStrokes(sk.strokes || []);
+          msg('스케치를 불러왔어요.');
+        } catch (err) { msg(err.message); }
+      } else if (del) {
+        if (!confirm('이 스케치를 지울까요?')) return;
+        try { await api(`/api/sketches/${encodeURIComponent(del.dataset.del)}`, { method: 'DELETE' }); refreshList(); } catch (err) { msg(err.message); }
+      }
+    });
+    $('sk-save').addEventListener('click', async () => {
+      try {
+        const r = await api('/api/sketches', { method: 'POST', body: JSON.stringify({ id: currentId || undefined, title: $('sk-title').value.trim(), strokes }) });
+        currentId = r.id;
+        msg(`저장했어요 (${r.strokes}획).`);
+        refreshList();
+      } catch (err) { msg(err.message); }
+    });
+    $('sk-png').addEventListener('click', () => {
+      const url = sketchToPNGDataURL(strokes);
+      if (!url) { msg('그릴 내용이 없어 PNG로 만들 수 없어요.'); return; }
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `${($('sk-title').value.trim() || 'sketch')}.png`;
+      a.click();
+    });
+    $('sk-idea').addEventListener('click', async () => {
+      const title = $('sk-title').value.trim() || '스케치 아이디어';
+      try {
+        const r = await api('/api/ideas', { method: 'POST', body: JSON.stringify({ text: title, by: 'ceo' }) });
+        msg(r.dup ? '이미 칠판에 있어요.' : '아이디어 칠판에 붙였어요 📌 — 오피스에서 [💡 목표로]를 눌러 일감으로 만들 수 있어요.');
+      } catch (err) { msg(err.message); }
+    });
+    function drawMindMap(text) {
+      const idea = (text || '').trim();
+      if (!idea) { msg('아이디어 한 줄을 먼저 적어 주세요.'); return; }
+      if (aidrawCtl) aidrawCtl.destroy();
+      const plan = planMindMap({ title: idea, description: idea, byName: 'Muse' });
+      aidrawCtl = renderAiDraw($('sk-aidraw'), plan, { autoplay: true });
+    }
+    $('sk-draw').addEventListener('click', () => drawMindMap($('sk-title').value));
+    $('sk-draw2').addEventListener('click', () => drawMindMap($('sk-idea-text').value));
+
+    // ?idea=... 로 들어오면 바로 그려주기
+    if (params.get('idea')) { $('sk-idea-text').value = params.get('idea'); drawMindMap(params.get('idea')); }
+    // ?sketch=... 로 들어오면 불러오기
+    if (currentId) {
+      api(`/api/sketches/${encodeURIComponent(currentId)}`).then((sk) => {
+        $('sk-title').value = sk.title || '';
+        pad.setStrokes(sk.strokes || []);
+      }).catch(() => {});
+    }
+    refreshList();
+  </script>
+</body>
+</html>

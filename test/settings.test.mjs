@@ -21,11 +21,11 @@ test('설정 API: 비어 있을 때 기본값, 저장은 로그인 세션만', a
   assert.equal((await worker.fetch(req('/api/settings'), e)).status, 401, '잠겨 있으면 설정도 못 봄');
   const cookie = await authed(e);
   const d = await (await worker.fetch(req('/api/settings', { headers: { cookie } }), e)).json();
-  assert.equal(d.base_url, 'https://nnd-office.seacat.workers.dev');
-  assert.equal(d.links.length, 5);
-  assert.deepEqual(d.links.map((l) => l.title), ['NND 오피스', '쇼케이스', '시뮬레이션실', 'GitHub 저장소', '개인 쇼케이스']);
+  assert.equal(d.base_url, 'https://claude-office.seacat.workers.dev');
+  assert.equal(d.links.length, 7);
+  assert.deepEqual(d.links.map((l) => l.title), ['클로드 오피스', '스케치판', '대표 브리핑', '쇼케이스', '시뮬레이션실', 'GitHub 저장소', '개인 쇼케이스']);
   assert.equal(d.links[0].url, '/');
-  assert.equal(d.links[3].url, 'https://github.com/aa7230-max/-');
+  assert.equal(d.links[5].url, 'https://github.com/aa7230-max/-');
 });
 
 test('설정 API: URL 검증 — https?:// 또는 / 상대경로만', async () => {
@@ -48,8 +48,8 @@ test('/api/state 응답에 settings가 포함된다', async () => {
   const e = env();
   const cookie = await authed(e);
   const st = await (await worker.fetch(req('/api/state', { headers: { cookie } }), e)).json();
-  assert.equal(st.settings.base_url, 'https://nnd-office.seacat.workers.dev');
-  assert.equal(st.settings.links.length, 5);
+  assert.equal(st.settings.base_url, 'https://claude-office.seacat.workers.dev');
+  assert.equal(st.settings.links.length, 7);
 });
 
 test('발행 라우트: 목표가 없으면 404, 있으면 publish 일을 줄 세운다', async () => {
