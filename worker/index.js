@@ -25,6 +25,10 @@ import { listSketches, loadSketch, saveSketch, deleteSketch } from '../lib/sketc
 import { splitCard } from '../lib/orchestrator.js';
 import { listThreads } from '../lib/threads.js';
 import { tokenMeter } from '../lib/token-meter.js';
+import {
+  TELEGRAM_WEBHOOK_PATH, TELEGRAM_SECRET_HEADER, verifyTelegramSecret,
+  handleTelegramUpdate, sendTelegramMessage,
+} from '../lib/telegram.js';
 
 const SECURITY_HEADERS = {
   'Content-Security-Policy': "default-src 'self'; img-src 'self' data:; style-src 'self'; script-src 'self'; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'",
@@ -134,6 +138,37 @@ async function handleBridge(store, req, env, path) {
     return json({ ok: true });
   }
   return json({ error: '없는 주소' }, 404);
+}
+
+async function handleTelegram(store, req, env, path) {
+  if (path !== TELEGRAM_WEBHOOK_PATH) return json({ error: '없는 주소' }, 404);
+  if (req.method !== 'POST') return json({ error: 'POST 만 됩니다' }, 405);
+  // 1. 웹훅 비밀 검증 — 비밀이 없거나 맞지 않으면 fail closed (401)
+  if (!verifyTelegramSecret(req.headers.get(TELEGRAM_SECRET_HEADER), env.TELEGRAM_WEBHOOK_SECRET)) {
+    return json({ error: '텔레그램 웹훅 비밀이 맞지 않습니다' }, 401);
+  }
+  // 2. 봇 토큰 확인 — 없으면 답장 시도 없이 fail closed (500)
+  const token = env.TELEGRAM_BOT_TOKEN;
+  if (!token || String(token).length < 10) {
+    return json({ error: '텔레그램 봇 토큰(TELEGRAM_BOT_TOKEN)이 서버에 없습니다. `npx wrangler secret put TELEGRAM_BOT_TOKEN` 으로 등록한 뒤 다시 보내 주세요.' }, 500);
+  }
+  // 3. 허용 채팅 확인 — 비어 있으면 전부 거부 (설정될 때까지)
+  const allowedChatId = env.TELEGRAM_ALLOWED_CHAT_ID;
+  if (!allowedChatId || !String(allowedChatId).trim()) {
+    console.error('텔레그램 허용 채팅(TELEGRAM_ALLOWED_CHAT_ID)이 정해지지 않았습니다');
+    return json({ ok: false, error: '허용된 채팅이 아직 정해지지 않았습니다' }, 200);
+  }
+  const update = await body(req);
+  const { reply } = await handleTelegramUpdate({ store, update, allowedChatId });
+  if (reply) {
+    // 답장 보내기가 실패해도 200을 돌려준다 (500이면 Telegram이 같은 업데이트를 다시 보내 목표가 두 번 만들어진다)
+    const chatId = update && update.message && update.message.chat ? update.message.chat.id : null;
+    if (chatId != null) {
+      const sent = await sendTelegramMessage({ token, chatId, text: reply });
+      if (!sent.ok) console.error('텔레그램 답장 보내기 실패');
+    }
+  }
+  return json({ ok: true });
 }
 
 // ───────────────────────── 설정(링크 모음용) ─────────────────────────
@@ -397,6 +432,7 @@ export default {
       const store = storeOf(env);
       if (path.startsWith('/api/auth/')) return await handleAuth(store, req, env, path);
       if (path.startsWith('/api/bridge/')) return await handleBridge(store, req, env, path);
+      if (path.startsWith('/api/telegram/')) return await handleTelegram(store, req, env, path);
       if (!(await store.getSetting('pin_hash')) || !(await isAuthed(store, req))) return json({ error: '잠겨 있습니다' }, 401);
       return await handleApi(store, req, url, env);
     } catch (e) {

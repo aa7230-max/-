@@ -1,5 +1,6 @@
 # 클로드 오피스 — Cloudflare Workers (무료 플랜)
 # 비밀 값은 여기 쓰지 않는다:  wrangler secret put SETUP_KEY / wrangler secret put BRIDGE_TOKEN
+# 텔레그램(선택): wrangler secret put TELEGRAM_BOT_TOKEN / TELEGRAM_WEBHOOK_SECRET / TELEGRAM_ALLOWED_CHAT_ID (docs/TELEGRAM.md)
 name = "claude-office"
 main = "worker/index.js"
 compatibility_date = "2026-11-01"
