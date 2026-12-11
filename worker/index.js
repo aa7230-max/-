@@ -27,7 +27,8 @@ import { listThreads } from '../lib/threads.js';
 import { tokenMeter } from '../lib/token-meter.js';
 import {
   TELEGRAM_WEBHOOK_PATH, TELEGRAM_SECRET_HEADER, verifyTelegramSecret,
-  handleTelegramUpdate, sendTelegramMessage,
+  handleTelegramUpdate, handleTelegramCallback, sendTelegramMessage,
+  answerTelegramCallback, editTelegramMessage, approvalKeyboard,
 } from '../lib/telegram.js';
 
 const SECURITY_HEADERS = {
@@ -134,10 +135,27 @@ async function handleBridge(store, req, env, path) {
   }
   if (path === '/api/bridge/result') {
     const job = await store.getJob(String(b.jobId || ''));
+    const beforeGoal = job && job.goal_id && job.goal_id !== OFFICE ? await store.getGoal(job.goal_id) : null;
     await handleResult(store, job, { ok: !!b.ok, result: b.result, usage: b.usage, error: b.error });
+    // 기획이 끝나 승인 대기가 되면 텔레그램으로 알린다 (실패해도 브릿지 응답은 그대로 간다)
+    try { await notifyTelegramApproval(store, env, job, beforeGoal); } catch (e) { console.error('텔레그램 승인 알림 실패', e); }
     return json({ ok: true });
   }
   return json({ error: '없는 주소' }, 404);
+}
+
+/** 기획 결과가 나와 승인 대기가 됐으면 텔레그램에 버튼 달린 알림을 보낸다.
+ *  이미 승인 대기였던 목표에는 다시 보내지 않는다. */
+async function notifyTelegramApproval(store, env, job, beforeGoal) {
+  if (!job || job.kind !== 'plan' || !job.goal_id || job.goal_id === OFFICE) return;
+  if (beforeGoal && beforeGoal.status === 'awaiting_approval') return;
+  const goal = await store.getGoal(job.goal_id);
+  if (!goal || goal.status !== 'awaiting_approval') return;
+  const token = env.TELEGRAM_BOT_TOKEN;
+  const chatId = env.TELEGRAM_ALLOWED_CHAT_ID;
+  if (!token || String(token).length < 10 || !chatId || !String(chatId).trim()) return;
+  const text = `계획이 나왔어요.\n“${String(goal.title || '').slice(0, 200)}” (저장소 ${goal.repo})\n아래 버튼으로 승인하거나 거절해 주세요.`;
+  await sendTelegramMessage({ token, chatId: String(chatId), text, replyMarkup: approvalKeyboard(goal.id) });
 }
 
 async function handleTelegram(store, req, env, path) {
@@ -159,12 +177,28 @@ async function handleTelegram(store, req, env, path) {
     return json({ ok: false, error: '허용된 채팅이 아직 정해지지 않았습니다' }, 200);
   }
   const update = await body(req);
-  const { reply } = await handleTelegramUpdate({ store, update, allowedChatId });
+  // 인라인 버튼 콜백: 메시지 처리와 같은 비밀·토큰·허용 채팅 검사를 이미 통과한 뒤에 온다
+  if (update && typeof update === 'object' && update.callback_query) {
+    const cb = await handleTelegramCallback({ store, update, allowedChatId });
+    if (cb.ignored) return json({ ok: true });
+    if (cb.answer != null) {
+      await answerTelegramCallback({ token, callbackQueryId: cb.callbackQueryId, text: cb.answer });
+    }
+    if (cb.edit) {
+      await editTelegramMessage({ token, chatId: cb.edit.chatId, messageId: cb.edit.messageId, text: cb.edit.text });
+    }
+    if (cb.confirm) {
+      const sent = await sendTelegramMessage({ token, chatId: cb.confirmChatId, text: cb.confirm });
+      if (!sent.ok) console.error('텔레그램 확인 답장 보내기 실패');
+    }
+    return json({ ok: true });
+  }
+  const { reply, replyMarkup } = await handleTelegramUpdate({ store, update, allowedChatId });
   if (reply) {
     // 답장 보내기가 실패해도 200을 돌려준다 (500이면 Telegram이 같은 업데이트를 다시 보내 목표가 두 번 만들어진다)
     const chatId = update && update.message && update.message.chat ? update.message.chat.id : null;
     if (chatId != null) {
-      const sent = await sendTelegramMessage({ token, chatId, text: reply });
+      const sent = await sendTelegramMessage({ token, chatId, text: reply, replyMarkup });
       if (!sent.ok) console.error('텔레그램 답장 보내기 실패');
     }
   }
