@@ -230,3 +230,39 @@ body.updating .tab-page button, body.updating .tab-page input, body.updating .ta
   .live-board div { flex: 1 1 40%; }
 }
 @media (prefers-reduced-motion: reduce) { .avatar.working { animation: none; } .step.now { animation: none; } }
+
+/* ── v0.4.0: 워크플로 지도 · 토론 스레드 · AI 그리기 · 브리핑 · 스케치 ── */
+.flowmap-box { margin-top: .6rem; }
+.flowmap-wrap { background: #fffdf7; border: 2px solid #e8dcc3; border-radius: 12px; padding: .6rem; }
+.flowmap-code { background: #2b2620; color: #ffe6ab; border-radius: 8px; padding: .5rem .7rem; font-size: 12px; overflow-x: auto; }
+.flowmap-typing { margin: 0; white-space: pre-wrap; font-family: ui-monospace, monospace; min-height: 3.2em; }
+.flowmap-caret { color: #e9b92f; animation: blink 1s steps(2) infinite; }
+@keyframes blink { 50% { opacity: 0; } }
+.thread-card { border: 1.5px dashed #d8c9a8; border-radius: 12px; padding: .5rem .7rem; margin: .4rem 0; background: #fffdf7; }
+.thread-head { display: flex; flex-wrap: wrap; gap: .3rem; align-items: center; margin-bottom: .3rem; }
+.stage-chip { display: inline-block; font-size: 11px; border: 1px solid #c9bfa9; border-radius: 99px; padding: 1px 8px; background: #fff; }
+.stage-chip.now { border-color: #d97757; color: #b5483c; font-weight: 700; }
+.stage-chip.decided { border-color: #4d8f63; color: #3f7d4e; font-weight: 700; }
+.thread-stage { font-size: 11px; color: #8a7f6a; }
+.thread-msgs { list-style: none; padding: 0; margin: 0; display: grid; gap: .3rem; }
+.aidraw-box { margin-top: .6rem; }
+.aidraw-stage-wrap { background: #fffdf7; border: 2px solid #e8dcc3; border-radius: 12px; padding: .4rem; }
+.aidraw-narration { margin: .5rem 0; font-size: 14px; }
+.aidraw-speaker { font-weight: 700; margin-right: .4rem; }
+.aidraw-controls { display: flex; gap: .4rem; align-items: center; flex-wrap: wrap; }
+.aidraw-progress { flex: 1; min-width: 120px; height: 8px; background: #efe7d3; border-radius: 99px; overflow: hidden; cursor: pointer; }
+.aidraw-progress-fill { height: 100%; background: #d97757; width: 0; }
+.aidraw-dots { display: flex; gap: 4px; margin-top: .4rem; flex-wrap: wrap; }
+.aidraw-dot { width: 10px; height: 10px; border-radius: 50%; border: 1px solid #c9bfa9; background: #fff; padding: 0; cursor: pointer; }
+.aidraw-dot.is-done { background: #4d8f63; border-color: #4d8f63; }
+.aidraw-dot.is-now { background: #d97757; border-color: #d97757; }
+.aidraw-script { font-size: 13px; color: #6b6257; }
+.bstages { display: flex; flex-wrap: wrap; gap: .4rem; align-items: center; margin: .8rem 0; }
+.bstage { border: 1.5px solid #c9bfa9; border-radius: 99px; padding: .3rem .8rem; background: #fff; }
+.bstage.done { border-color: #4d8f63; }
+.bstage.now { border-color: #d97757; font-weight: 700; }
+.barrow { color: #8a7f6a; }
+.briefing-page { max-width: 960px; margin: 0 auto; padding: 1rem; }
+.keys { display: grid; gap: 10px; margin: .8rem 0; }
+.key { background: #fff; border: 1px solid #e8dcc3; border-radius: 12px; padding: 12px 14px; font-size: 14px; line-height: 1.6; }
+.key b { display: block; font-size: 12px; color: #8a7f6a; margin-bottom: 2px; }

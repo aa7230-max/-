@@ -2,6 +2,29 @@
 
 ## 최근 기록
 
+### 2026-12-12 — v0.4.0 NND 좋은 점 흡수 + 일 세분화·토큰 절약 (Muse, 브랜치 `claude-nnd-port`, PR 미머지)
+- 소스: NND 오피스 v3.0.0(main, ae966257) — `public/ai-draw.js`·`public/sketch.js`·`public/briefing.js`·`lib/verify.js`·`lib/progress.js`의 핵심을 가져와 클로드 오피스 모델·직원·브랜딩에 맞게 고쳤다. `office-scene.js`는 통째로 복사하지 않고 움직임 아이디어만 `office3d.js`에 확장했다. NND 직원 이름(Pickle·Claude·GPT·Gemini·구름)·브랜딩은 가져오지 않았다.
+- 한 일 (10개 + 세분화 추가):
+  1. 살아 있는 사무실 — `office3d.js` 확장: 숨쉬기 진폭↑, 일하는 직원 머리 위 타이핑 점 3개, 완료 축하 통통 튐↑, 한가할 때 순찰 확률↑(책상 대기 45%→25%), 시간대별 창문 햇살, 이름표 번갈아 어긋나게.
+  2. 워크플로 지도 — `public/flowmap.js` 신규: 기획→개발→검수→기록→대표석 SVG 지도 + 움직이는 카드 + 코드 타이핑 미니 창. 진행표에 표/지도 토글, 표가 기본값·대체 수단.
+  3. 스케치판 — `public/sketch.html`·`sketch.js` 신규: 펜·형광펜·손글씨 메모·화살표·지우개·폰 틀 도장, 되돌리기/다시, PNG 받기, settings 키 `sketch:<id>` 저장/불러오기(스키마 변경 없음), [💡 아이디어로 저장]은 칠판 패턴.
+  4. AI 그리기 — `public/ai-draw.js`: 결정적 planMindMap(0토큰) + Vivus식 재생(▶/⏸/↺/1x·2x/구간 점프, 움직임 줄이기면 정적 완성본). 아이디어 카드·스케치판에서 연다.
+  5. 대표 브리핑 — `public/briefing.html`·`briefing.js`: 단계 띠·Before↔After·샌드박스 iframe 미리보기·오늘 스탠드업 회의록·좋아요/다시/거절/보류. 대표석 보고서에 [📣 브리핑으로 보기] 링크.
+  6. 토론 스레드 — `lib/chat.js`·`lib/threads.js`·`public/threads.js`: 한 판 = 하나의 스레드(질문→논의→다듬기→결정), 프롬프트가 선택지(누가·무엇을·언제까지)와 결정을 요구. 결정된 일만 목표 후보로 표시. 스레드 기록은 settings 키 `threads`(chat 표 스키마 변경 없음).
+  7. 검증 + 3줄 메모 — `lib/verify.js`·`lib/progress.js`: 검수→완료 전 7가지 체크, 치명 실패면 개발로 되돌림. 완료되면 "한 일/남은 일/주의할 점" 메모를 인계 메모에 남김.
+  8. GitHub 이슈 — `lib/github-issues.js` + `POST /api/github/issues`: 토큰은 Secret `GITHUB_TOKEN`으로만, 중복 제목이면 기존 이슈 반환, 기본 저장소 `aa7230-max/-`. 카드·아이디어에 [📋 이슈로 등록] 버튼. PIN 잠금 뒤 대표가 직접 눌러서 승인 자체가 버튼에 있음.
+  9. AI 연결 재연결 — `lib/providers.js`: 정직한 상태(실연결 vs 연결 대기), [↻ 재연결]·[🔄 전체 재연결], 실패 시 30초 쿨다운.
+  10. 세분화·효율·토큰 절약 — `lib/decompose.js`·`lib/token-meter.js`: 기획은 파일 2개 이하·최대 12장의 작은 카드로 자동 쪼개기, 2번째 실패면 모델 올리기 전에 카드 먼저 쪼개기, 카드 [✂️ 작게 쪼개기] 버튼, 상단 토큰 미터(전체·이 목표·카드당 평균·오늘 수다). `lib/roles.js` LIMITS: maxCards 8→12, maxFilesPerCard 4→2.
+  - NND 흔적 정리: 기본 서버 주소를 확인된 클로드 오피스 배포 주소 `https://claude-office.seacat.workers.dev`로 바꿈(설정에서 변경 가능). "NND 오피스" 표기·`nnd-settings-v1`·`nnd-lab-saves-v1`·"NND Lab 앱"을 클로드 오피스 표기로 교체. 아래 오래된 기록에 남아 있는 `https://nnd-office.seacat.workers.dev` 기본값 언급은 당시 기록 그대로 두고, 현재 기본값은 이 항목이 정정한다.
+  - 안 가져온 것: NND 9단계 엔진 + 실제 GitHub PR 파이프라인(깊게 엮임), 폰 Termux 터미널(구름 서버 필요), 인턴 성장 시스템(엔진 종속).
+- 확인: `npm test` 115개 중 114개 통과, 1개 스킵(D1 테스트, 이 환경에 miniflare 미설치로 기준과 동일하게 스킵). 새로 추가한 테스트: `test/verify-progress.test.mjs`·`test/threads.test.mjs`·`test/decompose.test.mjs`·`test/ported.test.mjs`·`test/routes-ported.test.mjs`. `node --check` 전체 JS 통과. 워커 진입점 import 확인. 미리보기: `~/workspace/claude-office-preview/` 6개 화면(HTML + PNG).
+- 남은 일 / 정직한 한계:
+  - 실제 화면에서 살아 있는 움직임(걷기·타이핑·축하)을 눈으로 확인해야 한다 — 정적 미리보기만으로는 안 된다.
+  - GitHub 이슈 `issues:write` 권한은 머지 뒤 버튼을 직접 눌러봐야 확인된다. `npx wrangler secret put GITHUB_TOKEN`으로 토큰을 먼저 넣어 둘 것.
+  - wrangler dry-run 번들 성공: `wrangler deploy --dry-run` — assets 15개 파일, 121 KiB, D1·ASSETS 바인딩 확인.
+  - 병렬: 브릿지가 한 번에 한 일만 가져가므로 진짜 병렬은 아니다. 소통방·매뉴얼 정리 일은 목표 일과 겹치지 않게 큐에 들어간다.
+  - 배포는 대표 승인 뒤에만 (PR은 머지하지 않음).
+
 ### 2026-12-10 00시 50분 — 맥 버전 장점 합치기 (대표 결정: 클라우드 버전 기준) (클로드)
 - 맥 세션이 따로 만든 버전(맥에만 있는 e806e87·56e775d, push 안 됨)에서 좋은 점만 다시 구현: 📡 직원별 "지금 누가 뭐 하나" 표(1초마다, 생각 % 막대·흐른 시간), 🧠 주제 넣고 여는 회의(`POST /api/chat/meeting`), 소통방 말 📌 칠판 붙이기(`POST /api/ideas`), 업데이트 모드 중 브릿지에 새 일 안 줌(`POST /api/hold`, 2시간 뒤 저절로 풀림), [지금 동기화] 때 브릿지가 2분 넘게 안 보이면 잡힌 일 다시 줄 세우기(`POST /api/sync`).
 - 확인: `npm test` 38개 통과, 미리보기 캡처.

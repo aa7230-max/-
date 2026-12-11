@@ -19,6 +19,12 @@ import { runStandup, maybeStandup, latestMinutes } from '../lib/meeting.js';
 import { getDelivery, requestHeavyHandoff } from '../lib/delivery.js';
 import { pipelineBoard } from '../lib/pipeline.js';
 import { APP_VERSION } from '../lib/version.js';
+import { createGithubIssue } from '../lib/github-issues.js';
+import { providerStatus, reconnectProvider, reconnectAll } from '../lib/providers.js';
+import { listSketches, loadSketch, saveSketch, deleteSketch } from '../lib/sketch-store.js';
+import { splitCard } from '../lib/orchestrator.js';
+import { listThreads } from '../lib/threads.js';
+import { tokenMeter } from '../lib/token-meter.js';
 
 const SECURITY_HEADERS = {
   'Content-Security-Policy': "default-src 'self'; img-src 'self' data:; style-src 'self'; script-src 'self'; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'",
@@ -134,9 +140,11 @@ async function handleBridge(store, req, env, path) {
 // settings 키 하나에 JSON으로 저장한다. settings KV 표가 이미 있어
 // store-memory.js·store-d1.js·schema.sql를 바꿀 필요가 없다.
 // 상대 URL(/...)은 base_url 기준으로 동작한다 (화면에서 new URL(url, base_url)로 합친다).
-const DEFAULT_BASE_URL = 'https://nnd-office.seacat.workers.dev';
+const DEFAULT_BASE_URL = 'https://claude-office.seacat.workers.dev';
 const DEFAULT_LINKS = [
-  { id: 'office', title: 'NND 오피스', url: '/' },
+  { id: 'office', title: '클로드 오피스', url: '/' },
+  { id: 'sketch', title: '스케치판', url: '/sketch.html' },
+  { id: 'briefing', title: '대표 브리핑', url: '/briefing.html' },
   { id: 'showcase', title: '쇼케이스', url: '/showcase.html' },
   { id: 'lab', title: '시뮬레이션실', url: '/lab.html' },
   { id: 'github', title: 'GitHub 저장소', url: 'https://github.com/aa7230-max/-' },
@@ -200,7 +208,7 @@ export async function getSettings(store) {
   }
 }
 
-async function handleApi(store, req, url) {
+async function handleApi(store, req, url, env) {
   const path = url.pathname;
   if (req.method === 'GET' && path === '/api/settings') {
     return json(await getSettings(store));
@@ -225,6 +233,8 @@ async function handleApi(store, req, url) {
       ledger: goal ? await store.ledgerRows(goal.id) : [],
       chat: await store.listChat(60),
       ideas: await store.listIdeas(12),
+      threads: await listThreads(store),
+      tokenMeter: tokenMeter({ goalTotals: goal ? await store.ledgerTotals(goal.id) : null, allTotals: await store.ledgerTotals(null), cards, chatBudget: await chatState(store) }),
       settings: await getSettings(store),
       delivery: goal ? await getDelivery(store, goal.id) : null,
       standup: await latestMinutes(store),
@@ -255,6 +265,48 @@ async function handleApi(store, req, url) {
   }
   if (req.method === 'GET' && path === '/api/meeting/latest') {
     return json({ minutes: await latestMinutes(store) });
+  }
+  if (req.method === 'GET' && path === '/api/providers/status') {
+    return json({ providers: await providerStatus(store) });
+  }
+  if (req.method === 'POST' && path === '/api/providers/reconnect') {
+    const b = await body(req);
+    if (b.key) return json(await reconnectProvider(store, String(b.key)));
+    return json({ providers: await reconnectAll(store) });
+  }
+  if (req.method === 'POST' && path === '/api/github/issues') {
+    // PIN 잠금 뒤에서 대표가 직접 누르는 버튼이라 대표 승인은 버튼 자체에 들어 있다.
+    // 토큰은 wrangler secret GITHUB_TOKEN으로만 받고, 응답·로그에 남기지 않는다.
+    // live issues:write 권한은 머지 뒤 실제 버튼 눌러보기로만 확인할 수 있다.
+    const b = await body(req);
+    return json(await createGithubIssue({
+      token: env.GITHUB_TOKEN, repo: b.repo, projectId: b.projectId, taskId: b.taskId,
+      title: b.title, body: b.body, labels: b.labels,
+    }));
+  }
+  if (req.method === 'GET' && path === '/api/sketches') {
+    return json({ sketches: await listSketches(store) });
+  }
+  if (req.method === 'POST' && path === '/api/sketches') {
+    const b = await body(req);
+    try {
+      return json(await saveSketch(store, { id: b.id, title: b.title, strokes: b.strokes }));
+    } catch (e) { throw e instanceof OfficeError ? e : new OfficeError(e.message); }
+  }
+  const sk = path.match(/^\/api\/sketches\/([A-Za-z0-9_-]{1,64})$/);
+  if (sk && req.method === 'GET') {
+    const found = await loadSketch(store, sk[1]);
+    if (!found) return json({ error: '스케치가 없습니다' }, 404);
+    return json(found);
+  }
+  if (sk && req.method === 'DELETE') {
+    return json(await deleteSketch(store, sk[1]));
+  }
+  const sp = path.match(/^\/api\/cards\/(c_[0-9a-f]{12})\/split$/);
+  if (sp && req.method === 'POST') {
+    const r = await splitCard(store, sp[1]);
+    if (!r) return json({ ok: false, reason: '이미 충분히 작아서 더 쪼갤 수 없어요' });
+    return json(r);
   }
   if (req.method === 'POST' && path === '/api/ideas') {
     const b = await body(req);
@@ -346,7 +398,7 @@ export default {
       if (path.startsWith('/api/auth/')) return await handleAuth(store, req, env, path);
       if (path.startsWith('/api/bridge/')) return await handleBridge(store, req, env, path);
       if (!(await store.getSetting('pin_hash')) || !(await isAuthed(store, req))) return json({ error: '잠겨 있습니다' }, 401);
-      return await handleApi(store, req, url);
+      return await handleApi(store, req, url, env);
     } catch (e) {
       if (e instanceof OfficeError) return json({ error: e.message }, e.status);
       console.error(e);

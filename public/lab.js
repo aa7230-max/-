@@ -5,7 +5,7 @@
 (function () {
   'use strict';
 
-  var STORE_KEY = 'nnd-lab-saves-v1';
+  var STORE_KEY = 'claude-office-lab-saves-v1';
 
   var editor = document.getElementById('editor');
   var preview = document.getElementById('preview');
@@ -169,19 +169,19 @@
   }
 
   document.getElementById('export-html').addEventListener('click', function () {
-    var name = appName.value.trim() || 'NND Lab 앱';
+    var name = appName.value.trim() || '클로드 오피스 Lab 앱';
     download(fileBase(name) + '.html', editor.value, 'text/html;charset=utf-8');
     sayExport('단일 HTML 파일을 받았습니다. 브라우저로 열면 바로 실행됩니다.');
   });
 
   document.getElementById('export-pwa').addEventListener('click', function () {
-    var name = appName.value.trim() || 'NND Lab 앱';
+    var name = appName.value.trim() || '클로드 오피스 Lab 앱';
     var base = fileBase(name);
 
     var manifest = {
       name: name,
       short_name: name.length > 12 ? name.slice(0, 12) : name,
-      description: 'NND 오피스 시뮬레이션실에서 만든 앱',
+      description: '클로드 오피스 시뮬레이션실에서 만든 앱',
       start_url: '.',
       scope: '.',
       display: 'standalone',

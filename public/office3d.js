@@ -143,7 +143,7 @@ export function createOffice(canvas, getState) {
     const step = walking ? Math.sin(t / 110) : 0;
     let bz;
     if (sitting) {
-      const lift = busy ? Math.abs(Math.sin(t / 160)) * 0.07 : Math.sin(t / 900 + cx * 3) * 0.02;
+      const lift = busy ? Math.abs(Math.sin(t / 160)) * 0.07 : Math.sin(t / 900 + cx * 3) * 0.05; // 숨쉬기: 가만히 있어도 몸이 천천히 오르내린다
       bz = seat + 0.08 + lift;
       // 다리(바지 색) — 의자에서 앞으로 내려온다
       const legs = face === 'x'
@@ -163,7 +163,7 @@ export function createOffice(canvas, getState) {
     }
 
     // 바지 띠 + 몸통
-    if (pose === 'celebrate') bz += Math.abs(Math.sin(t / 130)) * 0.14; // 기뻐서 통통 튐
+    if (pose === 'celebrate') bz += Math.abs(Math.sin(t / 130)) * 0.22; // 기뻐서 통통 튐 (완료 축하)
     list.push({ x: cx, y: cy, z: bz, w: W, d: D, h: 0.12, c: L.pants });
     const tz = bz + 0.12;
     const TH_ = 0.42;
@@ -397,6 +397,12 @@ export function createOffice(canvas, getState) {
       const shift = ((y * 2) % 3) * 1.3;
       for (let x = shift; x < ROOM.w; x += 4) poly([[x, y, 0], [x, y + 0.5, 0]], null, dark ? '#22252a' : '#d6c3a2');
     }
+    // 햇살: 창문에서 바닥으로 비치는 따뜻한 빛 (시간대에 따라 위치·세기 변경)
+    const hour = new Date().getHours();
+    const sunA = hour >= 7 && hour < 18 ? 0.10 + 0.05 * Math.sin(((hour - 7) / 11) * Math.PI) : 0.04;
+    const sunShift = ((hour - 7) / 11) * 6;
+    poly([[3.0 + sunShift, 0.2, 0.01], [6.4 + sunShift, 0.2, 0.01], [8.2 + sunShift, 4.2, 0.01], [4.8 + sunShift, 4.2, 0.01]], `rgba(255, 214, 130, ${sunA.toFixed(2)})`);
+    poly([[9.0 + sunShift, 0.2, 0.01], [12.0 + sunShift, 0.2, 0.01], [13.6 + sunShift, 4.0, 0.01], [10.6 + sunShift, 4.0, 0.01]], `rgba(255, 214, 130, ${(sunA * 0.8).toFixed(2)})`);
     // 러그: 회의실 · 휴게실
     flat(MEETING.x - 1, MEETING.y - 1.4, MEETING.w + 2, MEETING.d + 2.6, dark ? '#2f3d36' : '#cfe0d2');
     flat(15.4, 10.0, 7.4, 3.8, dark ? '#3a3040' : '#f0d7c9');
@@ -562,7 +568,7 @@ export function createOffice(canvas, getState) {
       else {
         if (!a.idle || a.idleUntil < now0 || a.idle.at === 'meeting') {
           const r = Math.random();
-          a.idle = r < 0.45 || reduce ? { x: sx, y: sy, face: d.o, sit: true, at: 'desk' } : pickIdle(d.kind);
+          a.idle = r < 0.25 || reduce ? { x: sx, y: sy, face: d.o, sit: true, at: 'desk' } : pickIdle(d.kind); // 순찰: 한가하면 라운지·커피·칠판으로 자주 걸어간다
           a.idleUntil = now0 + 15000 + Math.random() * 25000;
         }
         spot = a.idle;
@@ -618,9 +624,21 @@ export function createOffice(canvas, getState) {
       }
     }
 
-    for (const { d, job, busy, head, foot } of people) {
+    people.forEach(({ d, job, busy, head, foot }, pi) => {
       const st = BY_DESK[d.kind];
-      label(foot[0] + 0.55, foot[1] + 0.55, st ? st.label : d.kind, dark, 11);
+      // 이름표 겹침 수정: 옆 사람과 번갈아 위·아래로 어긋나게 붙인다
+      label(foot[0] + 0.55 + (pi % 2 ? 0.25 : -0.25), foot[1] + 0.55 + (pi % 2 ? 0.4 : 0), st ? st.label : d.kind, dark, 11);
+      // 타이핑 점: 일하는 직원 머리 위에 점 3개가 순서대로 깜빡인다
+      if (busy) {
+        const [hx, hy] = iso(head[0], head[1], head[2] + 0.55);
+        for (let di = 0; di < 3; di++) {
+          const on = Math.floor(now / 300 + di) % 3 === 0;
+          ctx.beginPath();
+          ctx.arc(hx - 12 + di * 10, hy, on ? 3.2 : 2.2, 0, Math.PI * 2);
+          ctx.fillStyle = on ? ORANGE : (dark ? '#8a8f98' : '#b9a99a');
+          ctx.fill();
+        }
+      }
       const tk = talk[d.kind];
       if (tk && tk.until > now) bubble(...head, clip(tk.text, 22), tk.small ? '#b9a99a' : '#2f9e8e', dark);
       else if (busy) {
@@ -632,7 +650,7 @@ export function createOffice(canvas, getState) {
       } else if (job) {
         bubble(...head, '차례 기다림', '#b9a99a', dark);
       }
-    }
+    });
     if (chatJob && chatJob.status === 'claimed') {
       const pct = thinkPct(chatJob);
       bubble(MEETING.x + MEETING.w / 2, MEETING.y + MEETING.d / 2, 1.6, `💬 회의 중 · 생각 ${pct}%`, '#2f9e8e', dark, pct);
