@@ -19,6 +19,12 @@
 목표 → 기획(작은 카드 1~12장, 파일 1~2개씩) → **대표 승인** → 카드마다 개발 → 시험 → 검수 → … → 기록 → 완료.
 반려 2번이면 먼저 **카드를 더 작게 쪼개서** 다시 해 보고(모델 올리기보다 쪼개기가 먼저), 그래도 안 되면 **대표에게 "좋은 모델로 잠깐 바꿔도 될까요?"를 묻고**(허락해야 올림), 3번이면 멈춥니다. 카드 토큰 예산을 넘어도 멈춥니다.
 
+## v0.5.0 — 텔레그램으로 오피스 부르기 (브랜치 `claude-telegram`, PR 미머지)
+- **텔레그램 봇**: `POST /api/telegram/webhook` — 일반 메시지가 오피스 명령 입력과 같은 모양으로 목표가 된다(제목 + 저장소 짧은 이름). `[clover] 버튼 색 바꿔줘`처럼 앞에 저장소를 붙이거나, 안 붙이면 최근 목표의 저장소를 쓴다. `/status`(최근 일 진행 상황), `/help`, `/start`. 답장은 Telegram Bot API sendMessage로 온다.
+- **보안**: 웹훅 비밀(`X-Telegram-Bot-Api-Secret-Token` ↔ 워커 Secret `TELEGRAM_WEBHOOK_SECRET`, timing-safe 비교)이 없거나 틀리면 401 fail closed. 봇 토큰은 워커 Secret `TELEGRAM_BOT_TOKEN`으로만 받고 응답·로그에 남기지 않으며, 없으면 500 fail closed로 답장 시도 없음. 쓰는 사람은 대표 한 명뿐 — 워커 Secret `TELEGRAM_ALLOWED_CHAT_ID`에 들어 있는 채팅만 받고, 비어 있으면 전부 거부, 다른 채팅·그룹은 조용히 무시한다. 속도 제한은 채팅당 60초 20개.
+- **정직한 한계**: 승인은 텔레그램에서 못 하고 오피스 화면(PIN 잠금 뒤)에서 해야 한다. 브릿지가 꺼져 있으면 일은 대기열에만 쌓인다. 답장 보내기가 실패해도 웹훅은 200을 돌려준다(500이면 Telegram이 같은 업데이트를 다시 보내 목표가 두 번 만들어진다). 설정 방법은 `docs/TELEGRAM.md`.
+- **안 가져온 것**: 텔레그램에서 승인·거절 버튼(인라인 키보드) — PIN 잠금 없는 채팅에서 승인하면 안 되므로 일부러 넣지 않았다.
+
 ## v0.4.0 — NND 좋은 점 흡수 + 일 세분화·토큰 절약 (브랜치 `claude-nnd-port`, PR 미머지)
 - **살아 있는 사무실**: 숨쉬기·타이핑 점 3개·완료 축하 통통 튐 강화, 한가할 때 라운지·커피·칠판 순찰을 더 자주, 시간대별 창문 햇살, 이름표 겹침 수정. 기존 `office3d.js`를 확장했고 글 목록(`renderStaff`)은 그대로 둔다.
 - **워크플로 지도**: 진행표를 표/지도 토글로 — 기획→개발→검수→기록→대표석 노드, 움직이는 카드, 코드 타이핑 미니 창. 표가 기본값이고 행 클릭 선택은 그대로.
@@ -63,6 +69,9 @@ npm run db:init
 npx wrangler secret put SETUP_KEY             # 16자 이상 아무 문자열 (PIN 처음 정할 때 한 번 씀)
 npx wrangler secret put BRIDGE_TOKEN          # 24자 이상 무작위 문자열 (맥 브릿지와 같은 값)
 npx wrangler secret put GITHUB_TOKEN          # GitHub 이슈 등록용 (선택, issues: 쓰기 권한 필요)
+npx wrangler secret put TELEGRAM_BOT_TOKEN     # 텔레그램 봇 연결용 (선택, docs/TELEGRAM.md 참고)
+npx wrangler secret put TELEGRAM_WEBHOOK_SECRET  # 텔레그램 웹훅 비밀 24자 이상 (선택)
+npx wrangler secret put TELEGRAM_ALLOWED_CHAT_ID # 텔레그램 대표 채팅 id (선택)
 npm run deploy                                # 테스트 통과해야 배포됨
 ```
 

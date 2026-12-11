@@ -2,6 +2,16 @@
 
 ## 최근 기록
 
+### 2026-12-12 — v0.5.0 텔레그램으로 오피스 부르기 (Muse, 브랜치 `claude-telegram`, PR 미머지)
+- 한 일: `lib/telegram.js` 신규 + `POST /api/telegram/webhook` (PIN 잠금·브릿지 주소와 같은 자리, 잠금 전에 처리). 일반 메시지가 오피스 명령 입력과 같은 모양으로 목표가 된다(createGoal: 제목 + 저장소 짧은 이름). `[저장소]` 앞머리로 저장소를 정하거나, 없으면 최근 목표의 저장소, 둘 다 없으면 저장소를 물어보고 목표를 만들지 않는다. `/start`·`/help` 도움말, `/status` 최근 일 한 줄(제목·저장소·상태, 승인 대기는 화면 승인 안내). 답장은 Telegram Bot API sendMessage.
+- 보안: 웹훅 비밀 `X-Telegram-Bot-Api-Secret-Token` ↔ 워커 Secret `TELEGRAM_WEBHOOK_SECRET` timing-safe 비교, 없거나 틀리면 401 fail closed. 봇 토큰은 워커 Secret `TELEGRAM_BOT_TOKEN`으로만 받고 응답·로그에 남기지 않으며, 없으면 500 fail closed로 답장 시도 없음. 대표 한 명만 — 워커 Secret `TELEGRAM_ALLOWED_CHAT_ID` 채팅만 받고 비어 있으면 전부 거부, 다른 채팅·그룹은 조용히 무시(200). 속도 제한 채팅당 60초 20개(settings 키 `telegram:rl:<chatId>`, 스키마 변경 없음). 답장 보내기 실패에도 웹훅은 200(500이면 Telegram 재시도로 목표가 두 번 만들어진다).
+- 설정: `docs/TELEGRAM.md` — 봇 만들기, getUpdates로 채팅 id 확인, Secret 3개 등록, setWebhook curl, getWebhookInfo 확인, 끊는 법까지. 봇 토큰은 어디에도 적지 않았다.
+- 안 넣은 것: 텔레그램에서 승인·거절 버튼(인라인 키보드) — PIN 잠금 없는 채팅에서 승인하면 안 되므로 일부러 제외.
+- 확인: `npm test` 129개 중 128개 통과, 1개 스킵(D1 테스트, 기준과 동일). 새로 추가한 테스트 `test/telegram.test.mjs` 14개(올바른 업데이트·저장소 기본값·저장소 없음·비밀 틀림·비밀 없음·토큰 없음·허용 채팅 없음·남의 채팅 무시·/start·/status·메시지 아닌 업데이트·GET 405·속도 제한·PIN 잠금 우회). `node --check` 전체 JS 통과.
+- 남은 일 / 정직한 한계:
+  - 머지·배포 뒤 실제 텔레그램 메시지로 끝까지 확인해야 한다 (웹훅 수신 → 목표 생성 → 답장). Secret 3개 등록 + setWebhook은 대표가 직접 해야 한다.
+  - 승인은 텔레그램에서 못 하고 오피스 화면에서 해야 한다. 브릿지가 꺼져 있으면 일은 대기열에만 쌓인다.
+
 ### 2026-12-12 — v0.4.0 NND 좋은 점 흡수 + 일 세분화·토큰 절약 (Muse, 브랜치 `claude-nnd-port`, PR 미머지)
 - 소스: NND 오피스 v3.0.0(main, ae966257) — `public/ai-draw.js`·`public/sketch.js`·`public/briefing.js`·`lib/verify.js`·`lib/progress.js`의 핵심을 가져와 클로드 오피스 모델·직원·브랜딩에 맞게 고쳤다. `office-scene.js`는 통째로 복사하지 않고 움직임 아이디어만 `office3d.js`에 확장했다. NND 직원 이름(Pickle·Claude·GPT·Gemini·구름)·브랜딩은 가져오지 않았다.
 - 한 일 (10개 + 세분화 추가):

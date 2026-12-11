@@ -4,7 +4,7 @@ import { renderFlowMap } from './flowmap.js';
 import { groupThreadMessages, threadsHTML } from './threads.js';
 import { planMindMap, renderAiDraw } from './ai-draw.js';
 
-export const APP_VERSION = '0.4.0'; // lib/version.js 와 같아야 함
+export const APP_VERSION = '0.5.0'; // lib/version.js 와 같아야 함
 
 const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
